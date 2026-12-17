@@ -18,6 +18,9 @@ enum CapiDisposition {
   CAPI_DISPOSITION_ACCEPTED = 1;
   CAPI_DISPOSITION_REJECTED_STALE = 2;
   CAPI_DISPOSITION_DUPLICATE = 3;
+  // Purchase older than 7 days. The original event_time is kept.
+  // This is not a rewrite into QualifiedLead.
+  CAPI_DISPOSITION_DROPPED_STALE = 4;
 }
 
 message CapiDispatch {

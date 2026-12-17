@@ -9,7 +9,7 @@ Revenue signals can be poisoned by partial receipts, forwarded screenshots, and 
 
 ## Decision
 
-The cascade is documentation. No service computes a tier, a median, or a predicted value in this repository.
+`services/ai-revenue-engine` computes the cascade with deterministic fakes. It does not call a live model and it does not hold an API key.
 
 | Tier | Rule |
 | --- | --- |
@@ -28,9 +28,9 @@ Value-based optimization uses `PredictedValue = P(Sale) * E[AOV]`.
 
 ## Consequences
 
-- Implementing any row of the table is a later change with tests, and it waits for an explicit GO.
-- The pace limit is a dispatcher rule. The ingest skeleton does not throttle.
-- Predicted value stays out of `services/ai-revenue-engine` until that GO.
+- The tier table is implemented in `services/ai-revenue-engine` and locked by `evals/golden_harness`.
+- The pace limit stays a dispatcher rule in core-platform. The ingest service does not throttle.
+- `PredictedValue = P(Sale) * E[AOV]` is the proactive QualifiedLead score for the 15 to 60 minute window. It is not a rewrite of a stale Purchase.
 
 ## Alternatives considered
 

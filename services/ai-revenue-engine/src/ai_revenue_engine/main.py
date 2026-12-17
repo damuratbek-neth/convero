@@ -1,11 +1,11 @@
-"""Health-only process. Scoring waits for an explicit GO."""
+"""Health route. Scoring lives in the cascade modules and does not send messages."""
 
 from fastapi import FastAPI
 
 app = FastAPI(
     title="CONVERO ai-revenue-engine",
     version="0.0.0",
-    description="Isolated skeleton. No revenue logic.",
+    description="Revenue cascade. No bulk messaging, broadcasts, or automatic direct messages.",
 )
 
 

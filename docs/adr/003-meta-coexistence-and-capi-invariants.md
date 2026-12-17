@@ -35,7 +35,7 @@ The fallback set is `page_id`, `whatsapp_business_account_id`, and hashed `ph`. 
 
 Web CAPI shares `event_id` for 48 hours. That window is the Valkey TTL in core-ingest (`172800` seconds).
 
-Messaging CAPI does not auto-dedup. The ledger table is `capi_idempotency_ledger`. Events older than 7 days are rejected. Long cycles use the `QualifiedLead` event.
+Messaging CAPI does not auto-dedup. The ledger table is `capi_idempotency_ledger`. Events older than 7 days are rejected. A Purchase older than 7 days is stored as `dropped_stale` with its original `event_time` and is not rewritten into a `QualifiedLead`. `QualifiedLead` stays the separate long-cycle event from value-based optimization.
 
 ### Telemetry firewall
 

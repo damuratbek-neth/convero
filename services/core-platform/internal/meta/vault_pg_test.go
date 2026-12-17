@@ -1,6 +1,7 @@
 package meta
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"os"
@@ -53,6 +54,12 @@ func TestVaultCiphertextIsHiddenFromAnotherWorkspace(t *testing.T) {
 	}
 	if string(got.Ciphertext) == "tenant-token" || got.RegionID != "us-east" || got.SHA256Hex != rec.SHA256Hex {
 		t.Fatalf("row %+v", got)
+	}
+	if !bytes.Equal(got.Ciphertext, rec.Ciphertext) {
+		t.Fatal("ciphertext bytes changed")
+	}
+	if len(got.Ciphertext) < 12+16 || !bytes.Equal(got.Ciphertext[:12], rec.Ciphertext[:12]) || !bytes.Equal(got.Ciphertext[len(got.Ciphertext)-16:], rec.Ciphertext[len(rec.Ciphertext)-16:]) {
+		t.Fatal("nonce or auth tag was not stored")
 	}
 	opened, err := OpenToken(kek, got)
 	if err != nil || string(opened) != "tenant-token" {

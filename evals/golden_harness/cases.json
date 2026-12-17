@@ -28,6 +28,8 @@
     {"path": "dedup.messaging_capi_auto_dedup", "expect": false},
     {"path": "dedup.messaging_ledger", "expect": "capi_idempotency_ledger"},
     {"path": "dedup.messaging_reject_older_than_days", "expect": 7},
+    {"path": "dedup.stale_purchase_disposition", "expect": "dropped_stale"},
+    {"path": "dedup.stale_purchase_becomes_qualified_lead", "expect": false},
     {"path": "dedup.long_cycle_event", "expect": "QualifiedLead"},
     {"path": "telemetry_firewall.strips_phi_from_capi_custom_params", "expect": true},
     {"path": "data_deletion.algorithm", "expect": "HMAC-SHA256"},

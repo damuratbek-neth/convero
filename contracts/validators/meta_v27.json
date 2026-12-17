@@ -51,6 +51,8 @@
     "messaging_capi_auto_dedup": false,
     "messaging_ledger": "capi_idempotency_ledger",
     "messaging_reject_older_than_days": 7,
+    "stale_purchase_disposition": "dropped_stale",
+    "stale_purchase_becomes_qualified_lead": false,
     "long_cycle_event": "QualifiedLead"
   },
   "telemetry_firewall": {

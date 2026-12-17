@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 PSQL="psql -v ON_ERROR_STOP=1 -h ${PGHOST:-127.0.0.1} -p ${PGPORT:-5432} -U ${PGUSER:-postgres} -d ${PGDATABASE:-convero}"
 
 $PSQL -f db/postgres/migrations/0001_init_schema.sql
+$PSQL -f db/postgres/migrations/0002_capi_dropped_stale.sql
 $PSQL <<'SQL'
 DO $$
 BEGIN
@@ -116,6 +117,7 @@ $PSQL <<'SQL'
 REVOKE convero_app FROM rls_login;
 DROP ROLE rls_login;
 SQL
+$PSQL -f db/postgres/migrations/0002_capi_dropped_stale.down.sql
 $PSQL -f db/postgres/migrations/0001_init_schema.down.sql
 $PSQL <<'SQL'
 DO $$

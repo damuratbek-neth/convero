@@ -10,6 +10,12 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
+func TestRequireLedgerRejectsNil(t *testing.T) {
+	if err := RequireLedger(context.Background(), nil); err == nil {
+		t.Fatal("nil database was accepted")
+	}
+}
+
 func TestLedgerRejectsSecondSendFromAFreshStore(t *testing.T) {
 	admin := openLedgerDB(t)
 	workspace := "11111111-1111-1111-1111-111111111111"
@@ -34,7 +40,7 @@ func TestLedgerRejectsSecondSendFromAFreshStore(t *testing.T) {
 		EventTime:     time.Now().UTC(),
 	}
 	sends := 0
-	firstEngine := NewEngine()
+	firstEngine := NewEngineWithLedger(NewPostgresLedger(openLedgerRLS(t)))
 	firstEngine.ledger = NewPostgresLedger(openLedgerRLS(t))
 	firstEngine.Sender = SenderFunc(func(context.Context, Event) error {
 		sends++
@@ -45,7 +51,7 @@ func TestLedgerRejectsSecondSendFromAFreshStore(t *testing.T) {
 		t.Fatalf("%+v sends %d err %v", first, sends, err)
 	}
 
-	fresh := NewEngine()
+	fresh := NewEngineWithLedger(NewPostgresLedger(openLedgerRLS(t)))
 	fresh.ledger = NewPostgresLedger(openLedgerRLS(t))
 	fresh.Sender = SenderFunc(func(context.Context, Event) error {
 		t.Fatal("second send left the process")
@@ -60,15 +66,17 @@ func TestLedgerRejectsSecondSendFromAFreshStore(t *testing.T) {
 	stale.EventID = "evt-pg-old"
 	stale.EventName = "Purchase"
 	stale.EventTime = time.Now().UTC().Add(-8 * 24 * time.Hour)
-	staleEngine := NewEngine()
+	staleEngine := NewEngineWithLedger(NewPostgresLedger(openLedgerRLS(t)))
 	staleEngine.Now = func() time.Time { return time.Now().UTC() }
-	staleEngine.ledger = NewPostgresLedger(openLedgerRLS(t))
-	rewritten, err := staleEngine.Dispatch(context.Background(), stale)
-	if err != nil || rewritten.Disposition != "accepted" || rewritten.EventName != "QualifiedLead" {
-		t.Fatalf("freshness %+v %v", rewritten, err)
+	staleEngine.Sender = SenderFunc(func(context.Context, Event) error {
+		t.Fatal("stale purchase was sent")
+		return nil
+	})
+	dropped, err := staleEngine.Dispatch(context.Background(), stale)
+	if err != nil || dropped.Disposition != "dropped_stale" || dropped.EventName != "Purchase" || !dropped.EventTime.Equal(stale.EventTime) {
+		t.Fatalf("freshness %+v %v", dropped, err)
 	}
-	again := NewEngine()
-	again.ledger = NewPostgresLedger(openLedgerRLS(t))
+	again := NewEngineWithLedger(NewPostgresLedger(openLedgerRLS(t)))
 	again.Sender = SenderFunc(func(context.Context, Event) error {
 		t.Fatal("stale key was sent twice")
 		return nil

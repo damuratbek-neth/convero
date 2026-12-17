@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -26,10 +28,14 @@ func main() {
 			"workflows": workflows.Names(),
 		})
 	})
-	db := openDB()
-	if db != nil {
-		capi.ConfigureLedger(capi.NewPostgresLedger(db))
+	db, err := openProductionDB(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		log.Fatal(err)
 	}
+	if err = capi.RequireLedger(context.Background(), db); err != nil {
+		log.Fatal(err)
+	}
+	capi.ConfigureLedger(capi.NewPostgresLedger(db))
 	meta.NewDeletionHandler(
 		[]byte(os.Getenv("META_APP_SECRET")),
 		meta.AppDomain(),
@@ -53,17 +59,11 @@ func envOr(name, fallback string) string {
 	return fallback
 }
 
-func openDB() *sql.DB {
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		log.Print("DATABASE_URL is empty; data deletion status stays in process memory")
-		return nil
+func openProductionDB(dsn string) (*sql.DB, error) {
+	if strings.TrimSpace(dsn) == "" {
+		return nil, errors.New("capi_idempotency_ledger is not configured")
 	}
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		log.Fatalf("database: %v", err)
-	}
-	return db
+	return sql.Open("pgx", dsn)
 }
 
 func deletionStore(db *sql.DB) meta.DeletionStore {

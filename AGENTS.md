@@ -4,7 +4,7 @@ CONVERO is B2B Server-Side Attribution Analytics, Conversions API Infrastructure
 
 The hostname `convero.example` is provisional. It is not a production domain.
 
-Sprint 2 is coexistence, the CAPI engine, and broker-acked ingest. UI screens stay out. Sprint 3 waits for review. The hostname, when a default is required, comes from `APP_DOMAIN`.
+Sprint 3 is the edge bridge and the revenue cascade. UI screens stay out. Sprint 4 waits for review. The hostname, when a default is required, comes from `APP_DOMAIN`.
 
 ## Versions
 
@@ -37,8 +37,8 @@ One monorepo. Data and packages do not cross these boundaries except through `co
 | `contracts/` | Protobuf v3, ConnectRPC, OpenAPI 3.1 | Schemas, topic keys, Meta v27.0 validators |
 | `services/core-ingest` | Rust 1.100.1, axum, tokio | Meta and payment webhooks, two-phase Valkey idempotency, broker ack before HTTP 200 |
 | `services/core-platform` | Go 1.27.5, Temporal SDK | Coexistence workflows, CAPI dispatch, data deletion stored in Postgres, Marketing API accumulator off by default |
-| `services/ai-revenue-engine` | Python 3.12, FastAPI | Isolated process, health only |
-| `apps/edge-bridge` | TypeScript 7, Cloudflare Workers | Worker skeleton |
+| `services/ai-revenue-engine` | Python 3.12, FastAPI | Cascade, model router, leakage. No live model keys |
+| `apps/edge-bridge` | TypeScript 7, Cloudflare Workers | First-party tag, Durable Object session, bridge events |
 | `apps/web-app` | TypeScript 7, React 19.3, Next.js 16.5 | Health route only, no screens |
 
 Platform packages, and only these, own their names: `internal/tenants`, `internal/billing`, `internal/meta`, `internal/capi`, `internal/attribution`, `internal/mcp`, `internal/workflows`.
@@ -73,14 +73,14 @@ The machine-checked copy is `contracts/validators/meta_v27.json`. `contracts/val
 1. Coexistence skips phone registration. `GET /v27.0/{PHONE_ID}?fields=is_on_biz_app,platform_type` expects `is_on_biz_app=true` and `platform_type=CLOUD_API`. Run `smb_app_state_sync`, then history once, inside 24 hours. Error 2593109 maps to Live 7-Day Audit. Media history is the last 14 days.
 2. EMQ 9.0+ hashes `ph`, `em`, `fn`, `ln`, `ct`, `st`, `zp`, `country`, `ge`, and `db`. `ph` is E.164 digits with the leading plus removed. `em` is trimmed and lowercased. Google wave-2 also strips dots and plus aliases on gmail.com and googlemail.com. Never hash `ctwa_clid`, `fbp`, `fbc`, `client_ip_address`, `client_user_agent`, `ig_sid`, or `page_scoped_user_id`.
 3. Status ads fallback needs `page_id`, `whatsapp_business_account_id`, and hashed `ph`. `external_id` alone is not sufficient.
-4. Web CAPI shares `event_id` for 48 hours. Messaging CAPI has no automatic dedup. Persist `capi_idempotency_ledger`, reject events older than 7 days, and use `QualifiedLead` for long cycles.
+4. Web CAPI shares `event_id` for 48 hours. Messaging CAPI has no automatic dedup. Persist `capi_idempotency_ledger`. Reject events older than 7 days. A Purchase older than 7 days is `dropped_stale` with its original `event_time` and is not rewritten into `QualifiedLead`. `QualifiedLead` is the separate value-based optimization event. Production startup fails when the Postgres ledger is not configured. `MemoryLedger` is only available through `NewEngineWithLedger`.
 5. The health-safe telemetry firewall strips PHI from CAPI custom parameters.
 6. Meta data deletion uses `signed_request` HMAC-SHA256, shreds keys in KMS, and returns `url` plus `confirmation_code`.
 7. The identity graph already stores `gclid`, `gbraid`, `wbraid`, and `ttclid`.
 
 ## Cascade
 
-The CAPI token bucket enforces 20 messages per second per `phone_number_id`. The confidence cascade and `PredictedValue = P(Sale) * E[AOV]` stay in ADR 002 and are not implemented.
+The CAPI token bucket enforces 20 messages per second per `phone_number_id`. The confidence cascade and `PredictedValue = P(Sale) * E[AOV]` are implemented in `services/ai-revenue-engine`. ADR 002 is the rule source.
 
 ## Topics
 
@@ -109,7 +109,8 @@ A diff that skips this plan is incomplete even if it compiles.
 ## Definition of done
 
 - `buf lint contracts` passes, and `buf generate` succeeds.
-- Postgres migrations have a down script. Every tenant table has `region_id` and row level security on `workspace_id`.
+- Postgres migrations have a down script. `db/postgres/migrations/0001_init_schema.sql` is frozen. Later schema changes are append-only `0002_*.sql` files with a matching `.down.sql`. Every tenant table has `region_id` and row level security on `workspace_id`.
+- `services/core-platform` production startup fails if `capi_idempotency_ledger` is not configured in Postgres. It does not fall back to `MemoryLedger`.
 - ClickHouse tables are partitioned MergeTree tables.
 - `region_id` is on the Kafka envelope and on object prefixes.
 - `python3 contracts/validators/check.py` and `python3 evals/golden_harness/gate.py` pass.
@@ -118,7 +119,7 @@ A diff that skips this plan is incomplete even if it compiles.
 - gitleaks and the SAST steps in `.github/workflows/ci.yml` pass.
 - Schemas, contracts, and config contain no unfinished markers.
 - No new GPL, AGPL, BUSL-1.1, or SSPL language dependency.
-- The diff does not add a UI screen. Sprint 3 waits for review.
+- The diff does not add a UI screen. Sprint 4 waits for review.
 
 ## How to update this file when a defect is caught
 
@@ -133,6 +134,7 @@ A diff that skips this plan is incomplete even if it compiles.
 | --- | --- | --- | --- |
 | 2026-12-17 | None recorded at genesis. | This log starts empty. | `contracts/validators/check.py` |
 | 2026-12-17 | Go 1.27.4 was pinned while the 1.27.5 security patch was already published. | Go is 1.27.5 in `go.mod`, CI, Dockerfiles, and this file. | `.github/workflows/ci.yml` |
+| 2026-12-17 | A Purchase older than 7 days was rewritten into a fresh QualifiedLead. | Record `dropped_stale` and the original `event_time`. QualifiedLead stays the separate VBO event. | `db/postgres/migrations/0002_capi_dropped_stale.sql` |
 
 ## Agent conduct
 

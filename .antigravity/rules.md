@@ -4,7 +4,7 @@ Read `AGENTS.md` before any diff. This file is the short constitution. If the tw
 
 ## Hard stop
 
-Sprint 2 covers broker-acked ingest, coexistence workflows, and the CAPI engine. The Marketing API accumulator stays off unless `META_ACCUMULATOR_ENABLED=true`. No UI screens. Sprint 3 waits for review.
+Sprint 3 covers the edge bridge and the revenue cascade. The Marketing API accumulator stays off unless `META_ACCUMULATOR_ENABLED=true`. No UI screens. Sprint 4 waits for review. Production platform startup fails without the Postgres CAPI ledger.
 
 Positioning copy, and only this sentence when a description is required: "B2B Server-Side Attribution Analytics, Conversions API Infrastructure & Revenue Telemetry SaaS".
 
@@ -31,7 +31,7 @@ Workflow names: `CoexistenceOnboardingWorkflow`, `CoexistenceHeartbeatGuardian`,
 - Licenses in language manifests: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0. No GPL, AGPL, BUSL-1.1, or SSPL. Do not vendor Redpanda source.
 - Paddle acceptable use, April 2026, including comments: zero bulk messaging, zero WhatsApp broadcasts, zero cold outreach, zero auto-DM.
 - Meta v27.0 rules live in `contracts/validators/meta_v27.json` and ADR 003. Never hash `ctwa_clid`, `fbp`, `fbc`, `client_ip_address`, `client_user_agent`, `ig_sid`, or `page_scoped_user_id`.
-- The confidence cascade stays in ADR 002. Do not implement it in this genesis.
+- The confidence cascade is implemented in `services/ai-revenue-engine` from ADR 002. It does not send bulk messages, broadcasts, or automatic direct messages.
 
 ## Plan before diff
 

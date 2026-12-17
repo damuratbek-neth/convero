@@ -32,7 +32,7 @@ func TestStatusAdsRejectsExternalIDAlone(t *testing.T) {
 	if err := StatusAdsOK("", "", "", "ext-1"); err == nil {
 		t.Fatal("external id alone")
 	}
-	engine := NewEngine()
+	engine := NewEngineWithLedger(NewMemoryLedger())
 	result, err := engine.Dispatch(context.Background(), Event{
 		WorkspaceID: "ws", DatasetID: "ds", EventID: "e1", EventName: "Lead",
 		Channel: "messaging", PhoneNumberID: "1555", StatusAd: true, ExternalID: "ext-1",
@@ -53,7 +53,7 @@ func TestStatusAdsRejectsExternalIDAlone(t *testing.T) {
 
 func TestPHIStripLedgerFreshnessAndRate(t *testing.T) {
 	now := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
-	engine := NewEngine()
+	engine := NewEngineWithLedger(NewMemoryLedger())
 	engine.Now = func() time.Time { return now }
 	var sleeps []time.Duration
 	engine.Sleep = func(d time.Duration) { sleeps = append(sleeps, d) }
@@ -69,7 +69,7 @@ func TestPHIStripLedgerFreshnessAndRate(t *testing.T) {
 	stale := now.Add(-8 * 24 * time.Hour)
 	purchase, err := engine.Dispatch(context.Background(), Event{
 		WorkspaceID: "ws", DatasetID: "ds", EventID: "buy", EventName: "Purchase",
-		Channel: "messaging", PhoneNumberID: "1555", EventTime: stale,
+		Channel: "messaging", PhoneNumberID: "1555", EventTime: now,
 		HealthSafe: true,
 		Custom:     map[string]string{"diagnosis": "secret", "campaign": "spring"},
 		Referral:   &Referral{AdID: "ad", AdsetID: "set", CampaignID: "camp", Thumbnail: "first"},
@@ -77,7 +77,7 @@ func TestPHIStripLedgerFreshnessAndRate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if purchase.EventName != "QualifiedLead" || purchase.Disposition != "accepted" || purchase.Topic != TopicQueue {
+	if purchase.EventName != "Purchase" || purchase.Disposition != "accepted" || purchase.Topic != TopicQueue {
 		t.Fatalf("%+v", purchase)
 	}
 	if _, ok := purchase.Custom["diagnosis"]; ok || purchase.Custom["campaign"] != "spring" {
@@ -104,8 +104,16 @@ func TestPHIStripLedgerFreshnessAndRate(t *testing.T) {
 		WorkspaceID: "ws", DatasetID: "ds", EventID: "old", EventName: "Lead",
 		Channel: "messaging", PhoneNumberID: "1555", EventTime: stale,
 	})
-	if err != nil || oldLead.Disposition != "rejected_stale" {
+	if err != nil || oldLead.Disposition != "rejected_stale" || !oldLead.EventTime.Equal(stale) {
 		t.Fatalf("stale %+v %v", oldLead, err)
+	}
+	before := failures
+	dropped, err := engine.Dispatch(context.Background(), Event{
+		WorkspaceID: "ws", DatasetID: "ds", EventID: "old-buy", EventName: "Purchase",
+		Channel: "messaging", PhoneNumberID: "1555", EventTime: stale,
+	})
+	if err != nil || dropped.Disposition != "dropped_stale" || dropped.EventName != "Purchase" || !dropped.EventTime.Equal(stale) || dropped.Attempts != 0 || failures != before {
+		t.Fatalf("dropped %+v failures %d err %v", dropped, failures, err)
 	}
 	engine.limiter = NewLimiter(MessagesPerSec)
 	allowed := 0
@@ -120,7 +128,7 @@ func TestPHIStripLedgerFreshnessAndRate(t *testing.T) {
 }
 
 func TestDLQAfterBackoff(t *testing.T) {
-	engine := NewEngine()
+	engine := NewEngineWithLedger(NewMemoryLedger())
 	engine.MaxAttempts = 3
 	engine.Sender = SenderFunc(func(context.Context, Event) error { return errors.New("down") })
 	result, err := engine.Dispatch(context.Background(), Event{

@@ -151,8 +151,15 @@ def main() -> None:
         fail("ledger name")
     if dedup.get("messaging_reject_older_than_days") != 7:
         fail("stale reject")
+    if dedup.get("stale_purchase_disposition") != "dropped_stale":
+        fail("dropped_stale")
+    if dedup.get("stale_purchase_becomes_qualified_lead") is not False:
+        fail("stale purchase rewrite")
     if dedup.get("long_cycle_event") != "QualifiedLead":
         fail("QualifiedLead")
+    dropped = (ROOT / "db" / "postgres" / "migrations" / "0002_capi_dropped_stale.sql").read_text(encoding="utf-8")
+    if "dropped_stale" not in dropped:
+        fail("0002 dropped_stale")
 
     firewall = spec["telemetry_firewall"]
     if not isinstance(firewall, dict):

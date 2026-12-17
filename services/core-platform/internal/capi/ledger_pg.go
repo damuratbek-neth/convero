@@ -15,6 +15,20 @@ func NewPostgresLedger(db *sql.DB) *PostgresLedger {
 	return &PostgresLedger{db: db}
 }
 
+func RequireLedger(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return errors.New("capi_idempotency_ledger is not configured")
+	}
+	var name sql.NullString
+	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.capi_idempotency_ledger')").Scan(&name); err != nil {
+		return err
+	}
+	if !name.Valid || name.String == "" {
+		return errors.New("capi_idempotency_ledger is not configured")
+	}
+	return nil
+}
+
 func (s *PostgresLedger) Get(ctx context.Context, event Event) (string, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

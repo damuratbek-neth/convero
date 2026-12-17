@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/bridge.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261216.1",

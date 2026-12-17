@@ -67,6 +67,7 @@ type Result struct {
 	Custom      map[string]string
 	Snapshot    *Referral
 	Attempts    int
+	EventTime   time.Time
 }
 
 type Sender interface {
@@ -89,7 +90,10 @@ type Engine struct {
 	snaps       *Snapshots
 }
 
-func NewEngine() *Engine {
+func NewEngineWithLedger(ledger LedgerStore) *Engine {
+	if ledger == nil {
+		panic("capi_idempotency_ledger is not configured")
+	}
 	return &Engine{
 		Wave2:       true,
 		Now:         time.Now,
@@ -98,7 +102,7 @@ func NewEngine() *Engine {
 		MaxAttempts: 5,
 		Sender:      SenderFunc(func(context.Context, Event) error { return nil }),
 		limiter:     NewLimiter(MessagesPerSec),
-		ledger:      NewMemoryLedger(),
+		ledger:      ledger,
 		snaps:       NewSnapshots(),
 	}
 }
@@ -111,11 +115,9 @@ func ConfigureLedger(store LedgerStore) {
 
 func NewDurableEngine() (*Engine, error) {
 	if durable == nil {
-		return nil, errors.New("capi ledger is not configured")
+		return nil, errors.New("capi_idempotency_ledger is not configured")
 	}
-	engine := NewEngine()
-	engine.ledger = durable
-	return engine, nil
+	return NewEngineWithLedger(durable), nil
 }
 
 func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
@@ -149,14 +151,20 @@ func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
 		return Result{Disposition: "duplicate", EventName: name, Topic: TopicQueue, Key: event.DatasetID, Hashed: hashed, Custom: custom, Snapshot: snapshot, Attempts: 0}, nil
 	}
 	if !event.EventTime.IsZero() && now.Sub(event.EventTime) > Freshness {
+		disposition := "rejected_stale"
 		if name == "Purchase" {
-			name = "QualifiedLead"
-		} else {
-			if err := e.ledger.Commit(ctx, event, "rejected_stale"); err != nil {
-				return Result{}, err
-			}
-			return Result{Disposition: "rejected_stale", EventName: name, Topic: TopicQueue, Key: event.DatasetID}, nil
+			disposition = "dropped_stale"
 		}
+		if err := e.ledger.Commit(ctx, event, disposition); err != nil {
+			return Result{}, err
+		}
+		return Result{
+			Disposition: disposition,
+			EventName:   name,
+			Topic:       TopicQueue,
+			Key:         event.DatasetID,
+			EventTime:   event.EventTime,
+		}, nil
 	}
 	if !e.limiter.Allow(event.PhoneNumberID, now) {
 		return Result{Disposition: "rate_limited", EventName: name, Topic: TopicQueue, Key: event.DatasetID}, nil
@@ -315,6 +323,7 @@ func (l *Limiter) Allow(phone string, now time.Time) bool {
 
 // LedgerStore is capi_idempotency_ledger. The key is
 // (workspace_id, channel, dataset_id, event_id).
+// MemoryLedger is a test double. Production startup uses PostgresLedger.
 type LedgerStore interface {
 	Get(ctx context.Context, event Event) (disposition string, ok bool, err error)
 	Commit(ctx context.Context, event Event, disposition string) error

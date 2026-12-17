@@ -5,3 +5,13 @@ workers_dev = false
 
 [vars]
 APP_DOMAIN = "convero.example"
+REGION_ID = "us-east"
+
+# Customers CNAME t.<brand> at this worker. The tag is GET /t.js.
+[[durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "SessionWindow"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["SessionWindow"]

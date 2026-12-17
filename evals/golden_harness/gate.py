@@ -10,6 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CASES = Path(__file__).with_name("cases.json")
 VALIDATOR = ROOT / "contracts" / "validators" / "meta_v27.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from behavior import run_behavior
 
 
 def lookup(document: object, path: str) -> object:
@@ -44,7 +46,18 @@ def main() -> None:
         if actual != case["expect"]:
             print(f"drift {path}: {actual!r}", file=sys.stderr)
             raise SystemExit(1)
-    print(f"golden harness ok ({len(cases)} cases)")
+    stats = run_behavior()
+    total = len(cases) + int(stats["cases"])
+    if total <= 22:
+        print("golden harness did not grow", file=sys.stderr)
+        raise SystemExit(1)
+    if stats["precision"] < 0.985:
+        print(f"precision {stats['precision']}", file=sys.stderr)
+        raise SystemExit(1)
+    if stats["duplicate_dispatches"] != 0 or stats["future_intent_false_positives"] != 0 or stats["phi_leaks"] != 0:
+        print(stats, file=sys.stderr)
+        raise SystemExit(1)
+    print(f"golden harness ok ({total} cases)")
 
 
 if __name__ == "__main__":
