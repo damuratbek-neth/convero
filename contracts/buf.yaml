@@ -1,0 +1,13 @@
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+  except:
+    # The module path is proto/v1 with package v1, so the directory matches the
+    # package. STANDARD's version-suffix rule would rename that package to v1.v1.
+    - PACKAGE_VERSION_SUFFIX
+breaking:
+  use:
+    - FILE

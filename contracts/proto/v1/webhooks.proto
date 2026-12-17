@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package v1;
+
+import "v1/common.proto";
+
+option go_package = "convero.example/contracts/gen/go/v1;v1";
+
+// MetaWebhookRaw is the untouched Graph webhook plus the signature header.
+// body is not parsed in this contract.
+message MetaWebhookRaw {
+  WorkspaceRef workspace = 1;
+  string phone_number_id = 2;
+  string signature_header = 3;
+  bytes body = 4;
+  string body_sha256 = 5;
+}
+
+message DataDeletionRequest {
+  string signed_request = 1;
+}
+
+message DataDeletionResponse {
+  string url = 1;
+  string confirmation_code = 2;
+}

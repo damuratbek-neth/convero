@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package v1;
+
+import "v1/capi.proto";
+import "v1/common.proto";
+import "v1/revenue.proto";
+import "v1/webhooks.proto";
+
+option go_package = "convero.example/contracts/gen/go/v1;v1";
+
+service IngestService {
+  rpc PublishRawWebhook(PublishRawWebhookRequest) returns (PublishRawWebhookResponse);
+}
+
+service PlatformService {
+  rpc GetWorkspace(GetWorkspaceRequest) returns (GetWorkspaceResponse);
+  rpc RecordRevenueSignal(RecordRevenueSignalRequest) returns (RecordRevenueSignalResponse);
+}
+
+service CapiService {
+  rpc EnqueueDispatch(EnqueueDispatchRequest) returns (EnqueueDispatchResponse);
+}
+
+service HealthService {
+  rpc Check(CheckRequest) returns (CheckResponse);
+}
+
+message PublishRawWebhookRequest {
+  MetaWebhookRaw webhook = 1;
+}
+
+message PublishRawWebhookResponse {
+  bool signature_valid = 1;
+  bool reserved = 2;
+  string event_id = 3;
+}
+
+message GetWorkspaceRequest {
+  WorkspaceRef workspace = 1;
+}
+
+message GetWorkspaceResponse {
+  WorkspaceRef workspace = 1;
+  string display_name = 2;
+}
+
+message RecordRevenueSignalRequest {
+  RevenueSignal signal = 1;
+}
+
+message RecordRevenueSignalResponse {
+  string signal_id = 1;
+}
+
+message EnqueueDispatchRequest {
+  CapiDispatch dispatch = 1;
+}
+
+message EnqueueDispatchResponse {
+  IdempotencyLedgerRow ledger = 1;
+}
+
+message CheckRequest {
+  string service = 1;
+}
+
+message CheckResponse {
+  string status = 1;
+}

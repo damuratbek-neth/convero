@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "convero.example/contracts/gen/go/v1;v1";
+
+// RegionId is the cell key. Wire strings are us-east, eu-central, and me-central.
+enum RegionId {
+  REGION_ID_UNSPECIFIED = 0;
+  REGION_ID_US_EAST = 1;
+  REGION_ID_EU_CENTRAL = 2;
+  REGION_ID_ME_CENTRAL = 3;
+}
+
+// Topic is the closed set of cell logs. Keys and retention live in
+// infra/redpanda/topics.json.
+// meta.webhooks.raw key phone_number_id retention 30d.
+// coexistence.history.sync key workspace_id retention 14d.
+// web.bridge.events key session_hash retention 14d.
+// revenue.signals.detected key workspace_id retention 30d.
+// capi.dispatch.queue key dataset_id retention 7d.
+// capi.dispatch.dlq key dataset_id retention 14d.
+enum Topic {
+  TOPIC_UNSPECIFIED = 0;
+  TOPIC_META_WEBHOOKS_RAW = 1;
+  TOPIC_COEXISTENCE_HISTORY_SYNC = 2;
+  TOPIC_WEB_BRIDGE_EVENTS = 3;
+  TOPIC_REVENUE_SIGNALS_DETECTED = 4;
+  TOPIC_CAPI_DISPATCH_QUEUE = 5;
+  TOPIC_CAPI_DISPATCH_DLQ = 6;
+}
+
+message KafkaEnvelope {
+  string event_id = 1;
+  Topic topic = 2;
+  RegionId region_id = 3;
+  string workspace_id = 4;
+  string record_key = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+  // object_prefix starts with the region wire string: us-east/, eu-central/, or me-central/.
+  string object_prefix = 7;
+  bytes payload = 8;
+}
+
+message WorkspaceRef {
+  string workspace_id = 1;
+  RegionId region_id = 2;
+}

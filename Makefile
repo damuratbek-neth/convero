@@ -1,0 +1,34 @@
+.PHONY: up down proto migrate lint test license-check
+
+up:
+	docker compose up -d
+
+down:
+	docker compose down
+
+proto:
+	buf lint contracts
+	cd contracts && buf generate
+
+migrate:
+	docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d convero < db/postgres/migrations/0001_init_schema.sql
+	docker compose exec -T clickhouse clickhouse-client --multiquery < db/clickhouse/migrations/0001_analytics_schema.sql
+	docker compose exec -T redpanda sh /topics/create-topics.sh
+
+lint:
+	buf lint contracts
+	cargo clippy --manifest-path services/core-ingest/Cargo.toml --all-targets -- -D warnings
+	cd services/core-platform && golangci-lint run
+	cd apps/web-app && npx tsc --noEmit
+	cd apps/edge-bridge && npx tsc --noEmit
+	ruff check services/ai-revenue-engine contracts/validators evals/golden_harness scripts
+	cd services/ai-revenue-engine && mypy src
+
+test:
+	cargo test --manifest-path services/core-ingest/Cargo.toml
+	cd services/core-platform && go test ./...
+	python3 contracts/validators/check.py
+	python3 evals/golden_harness/gate.py
+
+license-check:
+	python3 scripts/license-check.py

@@ -1,0 +1,6 @@
+bucket     = "convero-example-tfstate-me-central"
+key        = "cell/terraform.tfstate"
+region     = "me-central-1"
+encrypt    = true
+kms_key_id = "alias/convero-example-tfstate-me-central"
+use_lockfile = true

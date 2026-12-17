@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package v1;
+
+import "v1/common.proto";
+
+option go_package = "convero.example/contracts/gen/go/v1;v1";
+
+// RevenueSignal is a fiat amount in minor units. Cascade thresholds are not fields.
+message RevenueSignal {
+  WorkspaceRef workspace = 1;
+  string signal_id = 2;
+  int64 amount_minor = 3;
+  string currency = 4;
+  double confidence = 5;
+  string source = 6;
+  int64 occurred_at_unix_ms = 7;
+}

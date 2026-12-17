@@ -1,0 +1,112 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: bufbuild/buf-setup-action@v1.50.0
+        with:
+          version: "1.76.0"
+
+      - name: buf lint
+        run: buf lint contracts
+
+      - name: buf generate
+        working-directory: contracts
+        run: buf generate
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
+
+      - name: clippy
+        run: cargo clippy --manifest-path services/core-ingest/Cargo.toml --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --manifest-path services/core-ingest/Cargo.toml
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+
+      - name: go test
+        working-directory: services/core-platform
+        run: go test ./...
+
+      - name: golangci-lint
+        working-directory: services/core-platform
+        run: |
+          case "$(uname -m)" in
+            x86_64) arch=amd64 ;;
+            aarch64|arm64) arch=arm64 ;;
+            *) echo "unsupported arch" >&2; exit 1 ;;
+          esac
+          curl -sSfL -o /tmp/golangci.tar.gz \
+            "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-${arch}.tar.gz"
+          tar -xzf /tmp/golangci.tar.gz -C /tmp
+          "/tmp/golangci-lint-2.16.0-linux-${arch}/golangci-lint" run
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: tsc web-app
+        working-directory: apps/web-app
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+      - name: tsc edge-bridge
+        working-directory: apps/edge-bridge
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: ruff and mypy
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff==0.17.7 mypy==2.5.0 fastapi==0.168.1 uvicorn==0.58.0
+          ruff check services/ai-revenue-engine contracts/validators evals/golden_harness scripts
+          cd services/ai-revenue-engine && mypy src
+
+      - name: validators and golden gate
+        run: |
+          python3 contracts/validators/check.py
+          python3 evals/golden_harness/gate.py
+
+      - name: license check
+        run: python3 scripts/license-check.py
+
+      - name: gitleaks
+        run: |
+          case "$(uname -m)" in
+            x86_64) arch=x64 ;;
+            aarch64|arm64) arch=arm64 ;;
+            *) echo "unsupported arch" >&2; exit 1 ;;
+          esac
+          curl -sSfL -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_${arch}.tar.gz"
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp
+          /tmp/gitleaks detect --source . --redact --config .gitleaks.toml
+
+      - name: SAST
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          (cd services/core-platform && gosec ./...)
+          python -m pip install bandit==1.9.4
+          bandit -r services/ai-revenue-engine contracts/validators scripts evals/golden_harness -q

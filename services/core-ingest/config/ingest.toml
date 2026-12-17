@@ -1,0 +1,14 @@
+[server]
+bind = "0.0.0.0:8081"
+
+[valkey]
+# Scheme redis:// is the wire URL the client crate accepts. The host is Valkey.
+url = "redis://valkey:6379/0"
+idempotency_ttl_seconds = 172800
+
+[redpanda]
+brokers = ["redpanda:9092"]
+client_id = "core-ingest"
+
+[pii]
+google_wave2_email = true

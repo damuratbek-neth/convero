@@ -1,0 +1,37 @@
+{
+  "cases": [
+    {"path": "meta_graph_version", "expect": "v27.0"},
+    {"path": "regions", "expect": ["us-east", "eu-central", "me-central"]},
+    {"path": "coexistence.skip_phone_registration", "expect": true},
+    {"path": "coexistence.probe.expect.is_on_biz_app", "expect": true},
+    {"path": "coexistence.probe.expect.platform_type", "expect": "CLOUD_API"},
+    {"path": "coexistence.sequence", "expect": ["smb_app_state_sync", "history"]},
+    {"path": "coexistence.history_deadline_hours", "expect": 24},
+    {"path": "coexistence.history_once", "expect": true},
+    {"path": "coexistence.error_2593109", "expect": "Live 7-Day Audit"},
+    {"path": "coexistence.media_history_days", "expect": 14},
+    {"path": "emq.minimum_score", "expect": 9.0},
+    {
+      "path": "emq.never_hash",
+      "expect": [
+        "ctwa_clid",
+        "fbp",
+        "fbc",
+        "client_ip_address",
+        "client_user_agent",
+        "ig_sid",
+        "page_scoped_user_id"
+      ]
+    },
+    {"path": "status_ads_fallback.external_id_alone_sufficient", "expect": false},
+    {"path": "dedup.web_capi_shared_event_id_hours", "expect": 48},
+    {"path": "dedup.messaging_capi_auto_dedup", "expect": false},
+    {"path": "dedup.messaging_ledger", "expect": "capi_idempotency_ledger"},
+    {"path": "dedup.messaging_reject_older_than_days", "expect": 7},
+    {"path": "dedup.long_cycle_event", "expect": "QualifiedLead"},
+    {"path": "telemetry_firewall.strips_phi_from_capi_custom_params", "expect": true},
+    {"path": "data_deletion.algorithm", "expect": "HMAC-SHA256"},
+    {"path": "data_deletion.response_fields", "expect": ["url", "confirmation_code"]},
+    {"path": "identity_graph_click_ids", "expect": ["gclid", "gbraid", "wbraid", "ttclid"]}
+  ]
+}

@@ -1,0 +1,9 @@
+title = "CONVERO"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local compose placeholder. Production secrets stay outside the repo."
+regexTarget = "line"
+regexes = ['''local-dev-only''']

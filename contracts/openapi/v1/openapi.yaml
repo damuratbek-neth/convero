@@ -1,0 +1,148 @@
+openapi: 3.1.0
+info:
+  title: CONVERO External API
+  version: 0.0.0
+  summary: Provisional external HTTP contract.
+  description: >
+    B2B Server-Side Attribution Analytics, Conversions API Infrastructure & Revenue Telemetry SaaS.
+    Hostname convero.example is provisional and is not a production domain.
+    Internal RPC is ConnectRPC from contracts/proto/v1.
+    This surface does not send bulk messages, WhatsApp broadcasts, cold outreach, or automatic direct messages.
+servers:
+  - url: https://convero.example
+    description: Provisional hostname. Not a production domain.
+tags:
+  - name: health
+  - name: meta
+paths:
+  /health:
+    get:
+      tags: [health]
+      operationId: getHealth
+      summary: Liveness of the external edge.
+      responses:
+        "200":
+          description: Process is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /v1/webhooks/meta:
+    post:
+      tags: [meta]
+      operationId: postMetaWebhook
+      summary: Accept a signed Meta webhook body.
+      parameters:
+        - $ref: "#/components/parameters/HubSignature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MetaWebhookBody"
+      responses:
+        "202":
+          description: Signature matched and the event was reserved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookAck"
+        "401":
+          description: Signature missing or mismatch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/meta/data-deletion:
+    post:
+      tags: [meta]
+      operationId: postMetaDataDeletion
+      summary: Accept a Meta signed_request deletion callback.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: "#/components/schemas/DataDeletionForm"
+      responses:
+        "200":
+          description: Confirmation for Meta. KMS shred is a later activity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataDeletionAck"
+        "401":
+          description: HMAC-SHA256 over the signed_request payload failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  parameters:
+    HubSignature:
+      name: X-Hub-Signature-256
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: "^sha256=[0-9a-f]{64}$"
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          const: ok
+        service:
+          type: string
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+    MetaWebhookBody:
+      type: object
+      additionalProperties: true
+      required: [object, entry]
+      properties:
+        object:
+          type: string
+        entry:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    WebhookAck:
+      type: object
+      additionalProperties: false
+      required: [event_id, reserved]
+      properties:
+        event_id:
+          type: string
+        reserved:
+          type: boolean
+        region_id:
+          type: string
+          enum: [us-east, eu-central, me-central]
+    DataDeletionForm:
+      type: object
+      additionalProperties: false
+      required: [signed_request]
+      properties:
+        signed_request:
+          type: string
+          description: signature.payload, each side base64url, HMAC-SHA256 of the payload.
+    DataDeletionAck:
+      type: object
+      additionalProperties: false
+      required: [url, confirmation_code]
+      properties:
+        url:
+          type: string
+          format: uri
+        confirmation_code:
+          type: string

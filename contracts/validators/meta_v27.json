@@ -1,0 +1,67 @@
+{
+  "meta_graph_version": "v27.0",
+  "regions": ["us-east", "eu-central", "me-central"],
+  "coexistence": {
+    "skip_phone_registration": true,
+    "probe": {
+      "method": "GET",
+      "path": "/v27.0/{PHONE_ID}",
+      "fields": ["is_on_biz_app", "platform_type"],
+      "expect": {
+        "is_on_biz_app": true,
+        "platform_type": "CLOUD_API"
+      }
+    },
+    "sequence": ["smb_app_state_sync", "history"],
+    "history_deadline_hours": 24,
+    "history_once": true,
+    "error_2593109": "Live 7-Day Audit",
+    "media_history_days": 14
+  },
+  "emq": {
+    "minimum_score": 9.0,
+    "hash_fields": {
+      "ph": "E.164 digits with the leading plus removed",
+      "em": "trim and lowercase; Google wave-2 also strips gmail dots and plus aliases",
+      "fn": "sha256",
+      "ln": "sha256",
+      "ct": "sha256",
+      "st": "sha256",
+      "zp": "sha256",
+      "country": "sha256",
+      "ge": "sha256",
+      "db": "sha256"
+    },
+    "never_hash": [
+      "ctwa_clid",
+      "fbp",
+      "fbc",
+      "client_ip_address",
+      "client_user_agent",
+      "ig_sid",
+      "page_scoped_user_id"
+    ]
+  },
+  "status_ads_fallback": {
+    "minimum_fields": ["page_id", "whatsapp_business_account_id", "ph_sha256"],
+    "external_id_alone_sufficient": false
+  },
+  "dedup": {
+    "web_capi_shared_event_id_hours": 48,
+    "messaging_capi_auto_dedup": false,
+    "messaging_ledger": "capi_idempotency_ledger",
+    "messaging_reject_older_than_days": 7,
+    "long_cycle_event": "QualifiedLead"
+  },
+  "telemetry_firewall": {
+    "flag": "health_safe",
+    "strips_phi_from_capi_custom_params": true
+  },
+  "data_deletion": {
+    "algorithm": "HMAC-SHA256",
+    "signed_request": true,
+    "kms_shred": true,
+    "response_fields": ["url", "confirmation_code"]
+  },
+  "identity_graph_click_ids": ["gclid", "gbraid", "wbraid", "ttclid"]
+}

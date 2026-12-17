@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package v1;
+
+import "v1/attribution.proto";
+import "v1/common.proto";
+
+option go_package = "convero.example/contracts/gen/go/v1;v1";
+
+enum CapiChannel {
+  CAPI_CHANNEL_UNSPECIFIED = 0;
+  CAPI_CHANNEL_WEB = 1;
+  CAPI_CHANNEL_MESSAGING = 2;
+}
+
+enum CapiDisposition {
+  CAPI_DISPOSITION_UNSPECIFIED = 0;
+  CAPI_DISPOSITION_ACCEPTED = 1;
+  CAPI_DISPOSITION_REJECTED_STALE = 2;
+  CAPI_DISPOSITION_DUPLICATE = 3;
+}
+
+message CapiDispatch {
+  WorkspaceRef workspace = 1;
+  string dataset_id = 2;
+  string event_id = 3;
+  CapiChannel channel = 4;
+  string phone_number_id = 5;
+  int64 event_time_unix_ms = 6;
+  HashedCustomer hashed = 7;
+  UnhashedSignals unhashed = 8;
+  bool health_safe = 9;
+}
+
+message StatusAdsFallback {
+  string page_id = 1;
+  string whatsapp_business_account_id = 2;
+  string ph_sha256 = 3;
+}
+
+message IdempotencyLedgerRow {
+  WorkspaceRef workspace = 1;
+  string dataset_id = 2;
+  string event_id = 3;
+  CapiChannel channel = 4;
+  CapiDisposition disposition = 5;
+  int64 event_time_unix_ms = 6;
+}

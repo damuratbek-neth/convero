@@ -1,0 +1,43 @@
+{
+  "kafka_wire_target": "4.4.0",
+  "kafka_mode": "kraft",
+  "broker": "redpanda",
+  "topics": [
+    {
+      "name": "meta.webhooks.raw",
+      "key": "phone_number_id",
+      "retention_days": 30,
+      "retention_ms": 2592000000
+    },
+    {
+      "name": "coexistence.history.sync",
+      "key": "workspace_id",
+      "retention_days": 14,
+      "retention_ms": 1209600000
+    },
+    {
+      "name": "web.bridge.events",
+      "key": "session_hash",
+      "retention_days": 14,
+      "retention_ms": 1209600000
+    },
+    {
+      "name": "revenue.signals.detected",
+      "key": "workspace_id",
+      "retention_days": 30,
+      "retention_ms": 2592000000
+    },
+    {
+      "name": "capi.dispatch.queue",
+      "key": "dataset_id",
+      "retention_days": 7,
+      "retention_ms": 604800000
+    },
+    {
+      "name": "capi.dispatch.dlq",
+      "key": "dataset_id",
+      "retention_days": 14,
+      "retention_ms": 1209600000
+    }
+  ]
+}
