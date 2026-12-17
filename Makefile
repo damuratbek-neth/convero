@@ -35,3 +35,20 @@ license-check:
 
 data-plane-check:
 	scripts/data-plane-check.sh
+
+demo-up:
+	docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
+
+demo-seed:
+	docker compose -f docker-compose.yml -f docker-compose.demo.yml run --rm demo-sql
+	docker compose -f docker-compose.yml -f docker-compose.demo.yml run --rm demo-ch
+	docker compose -f docker-compose.yml -f docker-compose.demo.yml run --rm demo-topics
+
+demo-simulate:
+	python3 scripts/demo-simulate.py
+
+demo-down:
+	docker compose -f docker-compose.yml -f docker-compose.demo.yml down
+
+demo-logs:
+	docker compose -f docker-compose.yml -f docker-compose.demo.yml logs -f --tail=100

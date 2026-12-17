@@ -18,6 +18,7 @@ import (
 	"convero.example/core-platform/internal/mcp"
 	"convero.example/core-platform/internal/meta"
 	"convero.example/core-platform/internal/prodguard"
+	"convero.example/core-platform/internal/surface"
 	"convero.example/core-platform/internal/workflows"
 )
 
@@ -42,8 +43,18 @@ func main() {
 		log.Fatal(err)
 	}
 	capi.ConfigureLedger(capi.NewPostgresLedger(db))
-	billing.Register(mux, billing.NewPostgresStore(db), os.Getenv("PADDLE_WEBHOOK_SECRET"))
-	mcp.Register(mux, mcp.NewPostgresTokens(db), mcp.Fixture{})
+	store := billing.NewPostgresStore(db)
+	billing.Register(mux, store, os.Getenv("PADDLE_WEBHOOK_SECRET"))
+	clickHouse := liveClickHouse()
+	region := envOr("REGION_ID", "us-east")
+	mcp.Register(mux, mcp.NewPostgresTokens(db), mcp.NewClickHouse(clickHouse, region))
+	temporalClient := startTemporal(db, clickHouse)
+	surface.Register(mux, surface.Deps{
+		ClickHouse: clickHouse,
+		Signal:     signalWorkflow(temporalClient),
+		Queue:      queueItems(db),
+	})
+	startConsumer(db, clickHouse, temporalClient)
 	meta.NewDeletionHandler(
 		[]byte(os.Getenv("META_APP_SECRET")),
 		meta.AppDomain(),

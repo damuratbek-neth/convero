@@ -4,7 +4,7 @@ CONVERO is B2B Server-Side Attribution Analytics, Conversions API Infrastructure
 
 The hostname `convero.example` is provisional. It is not a production domain.
 
-Sprint 4 is the web app, Paddle reconciliation, and read-only MCP. Final MVP review waits. The hostname, when a default is required, comes from `APP_DOMAIN`.
+Sprint 5 wires ClickHouse, Temporal, Kafka HTTP, and the Meta Graph client. Mode B runs them locally. Final MVP review waits. The hostname, when a default is required, comes from `APP_DOMAIN`.
 
 ## Versions
 
@@ -109,7 +109,7 @@ A diff that skips this plan is incomplete even if it compiles.
 ## Definition of done
 
 - `buf lint contracts` passes, and `buf generate` succeeds.
-- Postgres migrations have a down script. `0001_init_schema.sql` and `0002_capi_dropped_stale.sql` are frozen. Later schema changes are append-only files such as `0003_*.sql` with a matching `.down.sql`. Every tenant table has `region_id` and row level security on `workspace_id`.
+- Postgres migrations have a down script. `0001_init_schema.sql`, `0002_capi_dropped_stale.sql`, and `0003_product_surface.sql` are frozen. Later schema changes are append-only files such as `0004_*.sql` with a matching `.down.sql`. Every tenant table has `region_id` and row level security on `workspace_id`.
 - `services/core-platform` production startup fails if `capi_idempotency_ledger` is not configured in Postgres. It does not fall back to `MemoryLedger`.
 - ClickHouse tables are partitioned MergeTree tables.
 - `region_id` is on the Kafka envelope and on object prefixes.

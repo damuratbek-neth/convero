@@ -1,0 +1,118 @@
+# Mode B overlay. Use with docker-compose.yml. No platform pin.
+services:
+  mock-external:
+    image: python:3.12-slim
+    command: ["python", "/app/mock_external.py"]
+    volumes:
+      - ./infra/demo/mock_external.py:/app/mock_external.py:ro
+    ports:
+      - "8090:8090"
+
+  core-ingest:
+    build: ./services/core-ingest
+    environment:
+      REGION_ID: us-east
+      VALKEY_URL: redis://valkey:6379
+      KAFKA_HTTP_URL: http://redpanda:8082
+      META_APP_SECRET: local-dev-only
+      META_VERIFY_TOKEN: local-dev-only
+      PADDLE_WEBHOOK_SECRET: local-dev-only
+    ports:
+      - "8081:8081"
+    depends_on:
+      - valkey
+      - redpanda
+
+  core-platform:
+    build: ./services/core-platform
+    environment:
+      APP_ENV: development
+      APP_DOMAIN: localhost:3000
+      REGION_ID: us-east
+      DATABASE_URL: postgres://postgres:local-dev-only@postgres:5432/convero?sslmode=disable
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: convero
+      CLICKHOUSE_PASSWORD: local-dev-only
+      TEMPORAL_ADDRESS: temporal:7233
+      KAFKA_HTTP_URL: http://redpanda:8082
+      META_GRAPH_BASE_URL: http://mock-external:8090
+      META_APP_SECRET: local-dev-only
+      META_DATASET_ID: demo
+      PADDLE_WEBHOOK_SECRET: local-dev-only
+      DEMO_WORKSPACE_ID: "11111111-1111-1111-1111-111111111111"
+    ports:
+      - "8082:8082"
+    depends_on:
+      - postgres
+      - clickhouse
+      - temporal
+      - mock-external
+
+  ai-revenue-engine:
+    build: ./services/ai-revenue-engine
+    environment:
+      AI_PROVIDER_MODE: mock
+      KAFKA_HTTP_URL: http://redpanda:8082
+      GEMINI_BASE_URL: http://mock-external:8090
+      DEEPGRAM_BASE_URL: http://mock-external:8090
+    ports:
+      - "8083:8083"
+    depends_on:
+      - redpanda
+
+  web-app:
+    build: ./apps/web-app
+    environment:
+      APP_ENV: development
+      APP_DOMAIN: localhost:3000
+      PLATFORM_URL: http://core-platform:8082
+      INGEST_URL: http://core-ingest:8081
+      PADDLE_WEBHOOK_SECRET: local-dev-only
+      AUTH_PROVIDER: mock
+    ports:
+      - "3000:3000"
+    depends_on:
+      - core-platform
+      - core-ingest
+
+  temporal:
+    depends_on:
+      demo-sql:
+        condition: service_completed_successfully
+
+  demo-sql:
+    image: postgres:18.7
+    environment:
+      PGPASSWORD: local-dev-only
+    volumes:
+      - ./db/postgres/migrations:/sql:ro
+      - ./infra/demo/seed.sql:/sql/seed.sql:ro
+      - ./infra/demo/bootstrap.sh:/bootstrap.sh:ro
+    entrypoint: ["bash", "/bootstrap.sh"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  demo-ch:
+    image: clickhouse/clickhouse-server:26.11.18
+    volumes:
+      - ./db/clickhouse/migrations:/ch:ro
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        clickhouse-client --host clickhouse --user convero --password local-dev-only --multiquery < /ch/0001_analytics_schema.sql
+        clickhouse-client --host clickhouse --user convero --password local-dev-only --multiquery < /ch/0002_trace_status.sql
+    restart: "no"
+    depends_on:
+      - clickhouse
+
+  demo-topics:
+    image: redpandadata/redpanda:v26.1.22
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        rpk topic create meta.webhooks.raw coexistence.history.sync web.bridge.events revenue.signals.detected capi.dispatch.queue capi.dispatch.dlq --brokers redpanda:9092 --partitions 3 --replicas 1 || true
+    restart: "no"
+    depends_on:
+      - redpanda

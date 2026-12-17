@@ -3,9 +3,11 @@ package workflows
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"convero.example/core-platform/internal/capi"
+	"convero.example/core-platform/internal/meta"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 )
@@ -43,6 +45,7 @@ func Register(w worker.Worker) {
 	w.RegisterActivity(LastEchoActivity)
 	w.RegisterActivity(AlertActivity)
 	w.RegisterActivity(DispatchActivity)
+	w.RegisterActivity(ApplyApprovalActivity)
 }
 
 type OnboardingInput struct {
@@ -110,10 +113,27 @@ func ProbeActivity(context.Context, string) (ProbeResult, error) {
 	return ProbeResult{}, errors.New("probe client is not configured")
 }
 
-func SyncActivity(context.Context, string) error { return nil }
+func SyncActivity(ctx context.Context, phoneID string) error {
+	return graphCall(ctx, phoneID, true)
+}
 
-func HistoryActivity(context.Context, string) (HistoryResult, error) {
+func HistoryActivity(ctx context.Context, phoneID string) (HistoryResult, error) {
+	if err := graphCall(ctx, phoneID, false); err != nil {
+		return HistoryResult{}, err
+	}
 	return HistoryResult{}, nil
+}
+
+func graphCall(ctx context.Context, phoneID string, sync bool) error {
+	base := os.Getenv("META_GRAPH_BASE_URL")
+	if base == "" {
+		return nil
+	}
+	client := &meta.GraphClient{BaseURL: base, Token: os.Getenv("META_ACCESS_TOKEN")}
+	if sync {
+		return client.SyncState(ctx, phoneID)
+	}
+	return client.History(ctx, phoneID)
 }
 
 func MediaActivity(context.Context, string, int) error { return nil }
@@ -191,8 +211,18 @@ func DispatchActivity(ctx context.Context, event capi.Event) (capi.Result, error
 const HumanApprovalSignal = "human_approval"
 
 type Approval struct {
-	Decision   string
-	Confidence float64
+	Decision    string
+	Confidence  float64
+	WorkspaceID string
+	RegionID    string
+	EventID     string
+	DatasetID   string
+}
+
+var approvalApply func(context.Context, Approval) error
+
+func SetApprovalApply(fn func(context.Context, Approval) error) {
+	approvalApply = fn
 }
 
 func humanApproval(ctx workflow.Context) error {
@@ -204,5 +234,13 @@ func humanApproval(ctx workflow.Context) error {
 	if decision.Confidence < 0.65 || decision.Confidence > 0.93 {
 		return errors.New("confidence")
 	}
-	return nil
+	ctx = activityCtx(ctx)
+	return workflow.ExecuteActivity(ctx, ApplyApprovalActivity, decision).Get(ctx, nil)
+}
+
+func ApplyApprovalActivity(ctx context.Context, decision Approval) error {
+	if approvalApply == nil {
+		return nil
+	}
+	return approvalApply(ctx, decision)
 }

@@ -109,9 +109,9 @@ The Kafka wire target is Apache Kafka 4.4.0 in KRaft mode. The local broker proc
 
 ## What stays unwired for launch
 
-- The web app reads a deterministic fixture. It does not open a live ClickHouse connection, and it does not invent `ctwa_clid`.
-- Paddle checkout in the browser is a sandbox adapter. `core-ingest` still verifies the webhook HMAC. `core-platform` reconciles the five subscription and transaction events into `paddle_subscriptions`.
-- MCP tools are read-only and refuse a workspace that does not match the bearer token. Raw email and phone values are redacted.
-- `HumanApprovalWorkflow` waits for the `human_approval` signal. The PWA queue emits that signal. A live Temporal cluster is not required for the fixture screen.
-- The Redpanda publisher remains a trait plus an envelope builder. The native client is not linked.
-- Live Gemini, Deepgram, Meta, and Paddle credentials are not called from tests.
+- `APP_ENV=test` and `UI_FIXTURE=1` still render the web fixture. Every other environment reads core-platform. X-Ray does not invent `ctwa_clid`.
+- Mode B checkout posts a signed Paddle webhook. The browser does not call Paddle Billing.
+- MCP tools read ClickHouse through core-platform and still redact phone and email values.
+- Approve and Reject signal `HumanApprovalWorkflow` when `TEMPORAL_ADDRESS` is set.
+- Kafka publish uses `KAFKA_HTTP_URL`. A bare `KAFKA_BROKERS` value still fails closed because no native client is linked.
+- Gemini and Deepgram are not called when `AI_PROVIDER_MODE=mock`. Production points `META_GRAPH_BASE_URL` at Graph v27.0. Mode B points it at the local mock sink.

@@ -41,3 +41,8 @@ export function assertFixtureAllowed(surface: string): void {
     throw new Error(`${surface} fixture is disabled in production`)
   }
 }
+
+export function useFixture(): boolean {
+  if (isProductionLock()) return false
+  return readEnv("APP_ENV") === "test" || readEnv("UI_FIXTURE") === "1"
+}

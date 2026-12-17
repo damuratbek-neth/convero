@@ -1,4 +1,6 @@
 use std::future::Future;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::pin::Pin;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -232,6 +234,76 @@ impl Outbound for BoundedQueue {
     }
 }
 
+pub struct HttpBroker {
+    pub base: String,
+}
+
+impl Broker for HttpBroker {
+    fn publish<'a>(
+        &'a self,
+        envelope: &'a Envelope,
+        policy: AckPolicy,
+    ) -> Pin<Box<dyn Future<Output = Result<(), BrokerError>> + Send + 'a>> {
+        Box::pin(async move {
+            if policy.acks != Acks::All || envelope.key.is_empty() || self.base.is_empty() {
+                return Err(BrokerError::Ack);
+            }
+            let base = self.base.clone();
+            let record = envelope.clone();
+            let joined = tokio::task::spawn_blocking(move || post_record(&base, &record)).await;
+            match joined {
+                Ok(result) => result,
+                Err(_) => Err(BrokerError::Ack),
+            }
+        })
+    }
+}
+
+fn post_record(base: &str, envelope: &Envelope) -> Result<(), BrokerError> {
+    let rest = base
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/');
+    let (host, port) = rest.split_once(':').unwrap_or((rest, "8082"));
+    let payload = serde_json::from_slice::<serde_json::Value>(&envelope.payload)
+        .unwrap_or(serde_json::Value::String(
+            String::from_utf8_lossy(&envelope.payload).into_owned(),
+        ));
+    let body = serde_json::json!({
+        "records": [{
+            "key": envelope.key,
+            "value": {
+                "topic": envelope.topic,
+                "key": envelope.key,
+                "region_id": envelope.region_id,
+                "workspace_id": envelope.workspace_id,
+                "traceparent": envelope.traceparent,
+                "object_prefix": envelope.object_prefix,
+                "payload": payload,
+            }
+        }]
+    });
+    let bytes = body.to_string();
+    let request = format!(
+        "POST /topics/{topic} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/vnd.kafka.json.v2+json\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{bytes}",
+        topic = envelope.topic,
+        len = bytes.len(),
+    );
+    let mut stream = TcpStream::connect(format!("{host}:{port}")).map_err(|_| BrokerError::Ack)?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|_| BrokerError::Ack)?;
+    let mut response = String::new();
+    stream
+        .read_to_string(&mut response)
+        .map_err(|_| BrokerError::Ack)?;
+    if response.starts_with("HTTP/1.1 200") || response.starts_with("HTTP/1.0 200") {
+        Ok(())
+    } else {
+        Err(BrokerError::Ack)
+    }
+}
+
 pub struct RedpandaPublisher {
     pub config: RedpandaConfig,
 }
@@ -248,6 +320,7 @@ impl Publisher for RedpandaPublisher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
 
     fn request() -> PublishRequest {
         PublishRequest {
@@ -282,6 +355,34 @@ mod tests {
         let mut built = envelope(&request()).unwrap();
         built.topic = "other.topic".to_string();
         assert!(assert_sprint_contract(&built).is_err());
+    }
+
+    #[test]
+    fn http_broker_posts_the_envelope() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let built = envelope(&request()).unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buffer = [0_u8; 2048];
+            let count = socket.read(&mut buffer).unwrap();
+            let text = String::from_utf8_lossy(&buffer[..count]);
+            assert!(text.contains("POST /topics/meta.webhooks.raw"));
+            assert!(text.contains("\"workspace_id\":\"ws\""));
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .unwrap();
+        });
+        let broker = HttpBroker {
+            base: format!("http://{address}"),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime
+            .block_on(broker.publish(&built, AckPolicy::broker()))
+            .unwrap();
+        handle.join().unwrap();
     }
 
     #[test]

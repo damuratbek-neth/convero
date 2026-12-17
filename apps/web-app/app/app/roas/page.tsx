@@ -1,11 +1,32 @@
 import { workspace } from "../../../lib/fixture"
-import { assertFixtureAllowed } from "../../../lib/production"
+import { platformJSON } from "../../../lib/platform"
+import { useFixture } from "../../../lib/production"
 import { readSession } from "../../../lib/session"
 
 export default async function RoasPage() {
-  assertFixtureAllowed("Creative ROAS")
   const session = await readSession()
-  const row = session ? workspace(session.workspaceId) : undefined
+  if (!session) return null
+  if (!useFixture()) {
+    const live = await platformJSON<{ name: string; spend_cents: number; revenue_cents: number }>(
+      `/analytics/roas?workspace_id=${session.workspaceId}&region_id=${session.regionId}`,
+    )
+    if (!live || live.spend_cents === 0) return <p>ClickHouse has no creative row for this workspace.</p>
+    const roas = (live.revenue_cents / live.spend_cents).toFixed(2)
+    return (
+      <section>
+        <h1>Creative ROAS</h1>
+        <table>
+          <tbody>
+            <tr>
+              <td data-testid="creative">{live.name}</td>
+              <td data-testid="roas">{roas}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    )
+  }
+  const row = workspace(session.workspaceId)
   if (!row) return null
   const roas = (row.creativeRevenueCents / row.creativeSpendCents).toFixed(2)
   return (

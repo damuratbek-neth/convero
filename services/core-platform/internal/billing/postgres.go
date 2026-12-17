@@ -33,6 +33,27 @@ func (s *PostgresStore) Load(ctx context.Context, providerID string) (Subscripti
 	return sub, true, nil
 }
 
+func (s *PostgresStore) Quota(ctx context.Context, workspaceID string) (Subscription, bool, error) {
+	var sub Subscription
+	err := s.db.QueryRowContext(ctx, `
+		SELECT workspace_id::text, region_id::text, provider_id, tier_cents, status,
+		       workspace_quota, conversation_quota
+		FROM paddle_subscriptions
+		WHERE workspace_id = $1
+		ORDER BY tier_cents DESC
+		LIMIT 1`, workspaceID).Scan(
+		&sub.WorkspaceID, &sub.RegionID, &sub.ProviderID, &sub.TierCents, &sub.Status,
+		&sub.WorkspaceQuota, &sub.ConversationQuota,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Subscription{}, false, nil
+	}
+	if err != nil {
+		return Subscription{}, false, err
+	}
+	return sub, true, nil
+}
+
 func (s *PostgresStore) Apply(ctx context.Context, eventID, eventType string, sub Subscription) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

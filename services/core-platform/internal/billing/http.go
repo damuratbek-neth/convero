@@ -29,4 +29,17 @@ func Register(mux *http.ServeMux, store Store, secret string) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	})
+	mux.HandleFunc("GET /billing/quota", func(w http.ResponseWriter, r *http.Request) {
+		sub, ok, err := store.Quota(r.Context(), r.URL.Query().Get("workspace_id"))
+		if err != nil {
+			http.Error(w, "quota", http.StatusInternalServerError)
+			return
+		}
+		if !ok {
+			http.Error(w, "quota", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(sub)
+	})
 }

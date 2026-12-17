@@ -37,6 +37,7 @@ type Result struct {
 
 type Store interface {
 	Load(ctx context.Context, providerID string) (Subscription, bool, error)
+	Quota(ctx context.Context, workspaceID string) (Subscription, bool, error)
 	Apply(ctx context.Context, eventID, eventType string, sub Subscription) (bool, error)
 }
 

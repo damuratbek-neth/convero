@@ -45,6 +45,7 @@ func TestHeartbeatAlertsOnDay12And13(t *testing.T) {
 func TestHumanApprovalSignal(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
+	env.OnActivity(ApplyApprovalActivity, mock.Anything, mock.Anything).Return(nil)
 	env.RegisterDelayedCallback(func() {
 		env.SignalWorkflow(HumanApprovalSignal, Approval{Decision: "approve", Confidence: 0.72})
 	}, time.Millisecond)

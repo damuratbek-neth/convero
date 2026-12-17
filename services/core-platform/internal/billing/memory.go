@@ -22,6 +22,17 @@ func (m *Memory) Load(_ context.Context, providerID string) (Subscription, bool,
 	return sub, ok, nil
 }
 
+func (m *Memory) Quota(_ context.Context, workspaceID string) (Subscription, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, sub := range m.subs {
+		if sub.WorkspaceID == workspaceID {
+			return sub, true, nil
+		}
+	}
+	return Subscription{}, false, nil
+}
+
 func (m *Memory) Apply(_ context.Context, eventID, _ string, sub Subscription) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
