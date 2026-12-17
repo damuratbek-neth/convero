@@ -1,9 +1,10 @@
 import { env } from "../../lib/env"
+import { isProductionLock } from "../../lib/production"
 
 export const dynamic = "force-dynamic"
 
 export default function LoginPage() {
-  const mock = env("AUTH_PROVIDER") === "mock"
+  const mock = env("AUTH_PROVIDER") === "mock" && !isProductionLock()
   return (
     <main>
       <h1>Sign in</h1>

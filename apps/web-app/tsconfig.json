@@ -29,7 +29,8 @@
     "app/**/*.ts",
     "app/**/*.tsx",
     "lib/**/*.ts",
-    "components/**/*.tsx"
+    "components/**/*.tsx",
+    "instrumentation.ts"
   ],
   "exclude": [
     "node_modules"

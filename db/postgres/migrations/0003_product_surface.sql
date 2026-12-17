@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
   region_id region_id NOT NULL,
   token_hash text NOT NULL UNIQUE,
   scopes text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT mcp_scopes CHECK (scopes = 'read')
 );
@@ -101,6 +103,8 @@ CREATE POLICY mcp_oauth_clients_tenant ON mcp_oauth_clients
   USING (workspace_id = current_setting('app.workspace_id', false)::uuid)
   WITH CHECK (workspace_id = current_setting('app.workspace_id', false)::uuid);
 
+-- Lookup is by token hash before the caller knows the workspace. The function returns that one row.
+-- Direct reads of mcp_oauth_clients stay on the workspace policy.
 CREATE OR REPLACE FUNCTION app.mcp_workspace(token_hash text)
 RETURNS TABLE (workspace_id uuid, region_id region_id)
 LANGUAGE sql
@@ -111,6 +115,8 @@ AS $$
   SELECT c.workspace_id, c.region_id
   FROM mcp_oauth_clients AS c
   WHERE c.token_hash = mcp_workspace.token_hash
+    AND c.revoked_at IS NULL
+    AND c.expires_at > now()
 $$;
 
 REVOKE ALL ON FUNCTION app.mcp_workspace(text) FROM PUBLIC;

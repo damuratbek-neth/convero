@@ -1,5 +1,6 @@
 import { cookies } from "next/headers"
 import { NORTH, SOUTH, workspace } from "./fixture"
+import { isProductionLock } from "./production"
 
 export type Session = {
   subject: string
@@ -34,6 +35,9 @@ export async function readSession(): Promise<Session | null> {
 }
 
 export function mockSession(passkey: boolean): Session {
+  if (isProductionLock()) {
+    throw new Error("mock OIDC and mock passkey are disabled in production")
+  }
   return {
     subject: passkey ? "mock-passkey" : "mock-user",
     workspaceId: NORTH,

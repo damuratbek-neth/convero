@@ -11,6 +11,7 @@ export default defineConfig({
     env: {
       PORT: "3100",
       HOSTNAME: "127.0.0.1",
+      APP_ENV: "test",
       AUTH_PROVIDER: "mock",
       PADDLE_ENV: "sandbox",
       APP_DOMAIN: "convero.example",

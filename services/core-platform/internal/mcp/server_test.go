@@ -5,14 +5,22 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
+
+func liveTokens() MemoryTokens {
+	later := time.Now().Add(time.Hour)
+	return MemoryTokens{
+		"north-token": {Principal: Principal{WorkspaceID: NorthWorkspace, RegionID: "us-east"}, ExpiresAt: later},
+		"south-token": {Principal: Principal{WorkspaceID: SouthWorkspace, RegionID: "eu-central"}, ExpiresAt: later},
+		"expired":     {Principal: Principal{WorkspaceID: NorthWorkspace, RegionID: "us-east"}, ExpiresAt: time.Now().Add(-time.Minute)},
+		"revoked":     {Principal: Principal{WorkspaceID: NorthWorkspace, RegionID: "us-east"}, ExpiresAt: later, Revoked: true},
+	}
+}
 
 func TestMCPIsReadOnlyScopedAndRedacted(t *testing.T) {
 	mux := http.NewServeMux()
-	Register(mux, MemoryTokens{
-		"north-token": {WorkspaceID: NorthWorkspace, RegionID: "us-east"},
-		"south-token": {WorkspaceID: SouthWorkspace, RegionID: "eu-central"},
-	}, Fixture{})
+	Register(mux, liveTokens(), Fixture{})
 	denied := callMCP(t, mux, "north-token", `{"tool":"get_creative_roas","workspace_id":"`+SouthWorkspace+`"}`)
 	if denied.Code != http.StatusForbidden {
 		t.Fatal(denied.Code)
@@ -46,6 +54,12 @@ func TestMCPIsReadOnlyScopedAndRedacted(t *testing.T) {
 	missing := callMCP(t, mux, "north-token", `{"tool":"send_message"}`)
 	if missing.Code != http.StatusNotFound {
 		t.Fatal(missing.Code)
+	}
+	if expired := callMCP(t, mux, "expired", `{"tool":"check_capi_health"}`); expired.Code != http.StatusUnauthorized {
+		t.Fatal(expired.Code)
+	}
+	if revoked := callMCP(t, mux, "revoked", `{"tool":"check_capi_health"}`); revoked.Code != http.StatusUnauthorized {
+		t.Fatal(revoked.Code)
 	}
 }
 

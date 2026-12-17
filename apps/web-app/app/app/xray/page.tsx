@@ -1,7 +1,9 @@
 import { workspace } from "../../../lib/fixture"
+import { assertFixtureAllowed } from "../../../lib/production"
 import { readSession } from "../../../lib/session"
 
 export default async function XRayPage() {
+  assertFixtureAllowed("X-Ray")
   const session = await readSession()
   const row = session ? workspace(session.workspaceId) : undefined
   if (!row) return null

@@ -17,10 +17,14 @@ import (
 	"convero.example/core-platform/internal/capi"
 	"convero.example/core-platform/internal/mcp"
 	"convero.example/core-platform/internal/meta"
+	"convero.example/core-platform/internal/prodguard"
 	"convero.example/core-platform/internal/workflows"
 )
 
 func main() {
+	if message := prodguard.Block(); message != "" {
+		log.Fatal(message)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -9,7 +9,7 @@ export default function DataDeletionPage() {
       <h1>Data deletion</h1>
       <ol>
         <li>Sign in and select the workspace.</li>
-        <li>Send the workspace id to privacy@{domain}.</li>
+        <li>Send the workspace id to the privacy contact published for {domain}.</li>
         <li>We delete that workspace&apos;s vault rows, conversations, and revenue events.</li>
       </ol>
       <p>

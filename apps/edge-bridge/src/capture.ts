@@ -73,6 +73,8 @@ export function sessionCookie(value: string): string {
   return `cv_attr=${encodeURIComponent(value)}; HttpOnly; Secure; Path=/; Max-Age=180; SameSite=Lax`
 }
 
+// cv_attr and _fbc are HttpOnly; Secure; SameSite=Lax.
+// cv_ref is Secure; SameSite=Lax and is not HttpOnly, because the tag must read it to stamp links.
 export function refCookie(token: string): string {
   return `cv_ref=${encodeURIComponent(token)}; Secure; Path=/; Max-Age=180; SameSite=Lax`
 }

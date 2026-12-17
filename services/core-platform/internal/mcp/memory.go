@@ -3,14 +3,21 @@ package mcp
 import (
 	"context"
 	"errors"
+	"time"
 )
 
-type MemoryTokens map[string]Principal
+type Token struct {
+	Principal Principal
+	ExpiresAt time.Time
+	Revoked   bool
+}
 
-func (m MemoryTokens) Principal(_ context.Context, token string) (Principal, error) {
-	principal, ok := m[token]
-	if !ok {
+type MemoryTokens map[string]Token
+
+func (m MemoryTokens) Principal(_ context.Context, raw string) (Principal, error) {
+	token, ok := m[raw]
+	if !ok || token.Revoked || !token.ExpiresAt.After(time.Now()) {
 		return Principal{}, errors.New("token")
 	}
-	return principal, nil
+	return token.Principal, nil
 }
