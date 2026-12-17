@@ -1,6 +1,9 @@
 import { cookies } from "next/headers"
 import { NORTH, SOUTH, workspace } from "./fixture"
 import { isProductionLock } from "./production"
+import { requestIsSecure } from "./request-secure"
+
+export { requestIsSecure }
 
 export type Session = {
   subject: string

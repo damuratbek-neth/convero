@@ -1,5 +1,5 @@
 import { workspace } from "../../../lib/fixture"
-import { encodeSession, readSession, sessionCookieHeader } from "../../../lib/session"
+import { encodeSession, readSession, requestIsSecure, sessionCookieHeader } from "../../../lib/session"
 
 export async function POST(request: Request) {
   const session = await readSession()
@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   session.workspaceId = workspaceId
   session.regionId = row.regionId
   const headers = new Headers()
-  headers.append("set-cookie", sessionCookieHeader(encodeSession(session), request.url.startsWith("https:")))
+  headers.append("set-cookie", sessionCookieHeader(encodeSession(session), requestIsSecure(request)))
   const referer = request.headers.get("referer") ?? ""
   let next = "/app/xray"
   try {
