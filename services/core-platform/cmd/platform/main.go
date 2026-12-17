@@ -13,7 +13,9 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	"convero.example/core-platform/internal/billing"
 	"convero.example/core-platform/internal/capi"
+	"convero.example/core-platform/internal/mcp"
 	"convero.example/core-platform/internal/meta"
 	"convero.example/core-platform/internal/workflows"
 )
@@ -36,6 +38,8 @@ func main() {
 		log.Fatal(err)
 	}
 	capi.ConfigureLedger(capi.NewPostgresLedger(db))
+	billing.Register(mux, billing.NewPostgresStore(db), os.Getenv("PADDLE_WEBHOOK_SECRET"))
+	mcp.Register(mux, mcp.NewPostgresTokens(db), mcp.Fixture{})
 	meta.NewDeletionHandler(
 		[]byte(os.Getenv("META_APP_SECRET")),
 		meta.AppDomain(),

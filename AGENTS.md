@@ -4,7 +4,7 @@ CONVERO is B2B Server-Side Attribution Analytics, Conversions API Infrastructure
 
 The hostname `convero.example` is provisional. It is not a production domain.
 
-Sprint 3 is the edge bridge and the revenue cascade. UI screens stay out. Sprint 4 waits for review. The hostname, when a default is required, comes from `APP_DOMAIN`.
+Sprint 4 is the web app, Paddle reconciliation, and read-only MCP. Final MVP review waits. The hostname, when a default is required, comes from `APP_DOMAIN`.
 
 ## Versions
 
@@ -109,7 +109,7 @@ A diff that skips this plan is incomplete even if it compiles.
 ## Definition of done
 
 - `buf lint contracts` passes, and `buf generate` succeeds.
-- Postgres migrations have a down script. `db/postgres/migrations/0001_init_schema.sql` is frozen. Later schema changes are append-only `0002_*.sql` files with a matching `.down.sql`. Every tenant table has `region_id` and row level security on `workspace_id`.
+- Postgres migrations have a down script. `0001_init_schema.sql` and `0002_capi_dropped_stale.sql` are frozen. Later schema changes are append-only files such as `0003_*.sql` with a matching `.down.sql`. Every tenant table has `region_id` and row level security on `workspace_id`.
 - `services/core-platform` production startup fails if `capi_idempotency_ledger` is not configured in Postgres. It does not fall back to `MemoryLedger`.
 - ClickHouse tables are partitioned MergeTree tables.
 - `region_id` is on the Kafka envelope and on object prefixes.
@@ -119,7 +119,7 @@ A diff that skips this plan is incomplete even if it compiles.
 - gitleaks and the SAST steps in `.github/workflows/ci.yml` pass.
 - Schemas, contracts, and config contain no unfinished markers.
 - No new GPL, AGPL, BUSL-1.1, or SSPL language dependency.
-- The diff does not add a UI screen. Sprint 4 waits for review.
+- Sprint 4 is the MVP UI, Paddle reconciliation, and read-only MCP. Final MVP review waits.
 
 ## How to update this file when a defect is caught
 
@@ -135,6 +135,7 @@ A diff that skips this plan is incomplete even if it compiles.
 | 2026-12-17 | None recorded at genesis. | This log starts empty. | `contracts/validators/check.py` |
 | 2026-12-17 | Go 1.27.4 was pinned while the 1.27.5 security patch was already published. | Go is 1.27.5 in `go.mod`, CI, Dockerfiles, and this file. | `.github/workflows/ci.yml` |
 | 2026-12-17 | A Purchase older than 7 days was rewritten into a fresh QualifiedLead. | Record `dropped_stale` and the original `event_time`. QualifiedLead stays the separate VBO event. | `db/postgres/migrations/0002_capi_dropped_stale.sql` |
+| 2026-12-17 | A helper that rewrote `wa.me` links was treated as part of the served tag. | `GET /t.js` delegates clicks, preserves `text` with URLSearchParams, and beacons before navigation. The Worker sets the HttpOnly cookie and `_fbc` as `fb.1.<epoch_ms>.<fbclid>`. | `apps/edge-bridge/test/bridge.test.ts` |
 
 ## Agent conduct
 

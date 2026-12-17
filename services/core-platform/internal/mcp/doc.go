@@ -1,6 +1,4 @@
-// Package mcp is the Model Context Protocol boundary. Genesis does not serve tools.
+// Package mcp serves read-only workspace tools. It does not send messages.
 package mcp
-
-type Store struct{}
 
 func Boundary() string { return "mcp" }

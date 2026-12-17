@@ -18,3 +18,5 @@ infra/opentofu/**/.terraform/
 !.env.example
 .DS_Store
 coverage/
+playwright-report/
+test-results/

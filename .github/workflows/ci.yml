@@ -66,6 +66,9 @@ jobs:
         run: |
           npm ci
           npx tsc --noEmit
+          npm run build
+          npx playwright install --with-deps chromium
+          npx playwright test
 
       - name: tsc edge-bridge
         working-directory: apps/edge-bridge
@@ -90,6 +93,7 @@ jobs:
         run: |
           python3 contracts/validators/check.py
           python3 evals/golden_harness/gate.py
+          python3 scripts/aup-lint.py
 
       - name: license check
         run: python3 scripts/license-check.py

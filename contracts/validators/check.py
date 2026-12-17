@@ -210,6 +210,27 @@ def main() -> None:
         fail("rls count")
     if postgres.count("FORCE ROW LEVEL SECURITY") != len(POSTGRES_TABLES):
         fail("force rls count")
+    sprint4 = (ROOT / "db/postgres/migrations/0003_product_surface.sql").read_text(encoding="utf-8")
+    sprint4_tables = (
+        "auth_sessions",
+        "paddle_webhook_events",
+        "custom_domains",
+        "mcp_oauth_clients",
+    )
+    for table in sprint4_tables:
+        if f"CREATE TABLE IF NOT EXISTS {table}" not in sprint4:
+            fail(f"0003 table {table}")
+    if sprint4.count("region_id region_id NOT NULL") < len(sprint4_tables):
+        fail("0003 region")
+    if sprint4.count("ENABLE ROW LEVEL SECURITY") != len(sprint4_tables):
+        fail("0003 rls")
+    if sprint4.count("FORCE ROW LEVEL SECURITY") != len(sprint4_tables):
+        fail("0003 force rls")
+    down3 = (ROOT / "db/postgres/migrations/0003_product_surface.down.sql").read_text(encoding="utf-8")
+    for table in sprint4_tables:
+        if table not in down3:
+            fail(f"0003 down {table}")
+
     for click_id in ("gclid", "gbraid", "wbraid", "ttclid"):
         if click_id not in postgres:
             fail(f"identity column {click_id}")

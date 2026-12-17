@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import { gzipSync } from "node:zlib"
-import { fallbackMatch, injectRef, parseClicks, refToken, type Fingerprint } from "../src/capture.ts"
+import { fallbackMatch, fbcValue, injectRef, parseClicks, refCookie, refToken, sessionCookie, type Fingerprint } from "../src/capture.ts"
 import { handleRequest } from "../src/index.ts"
 import { MemoryPublisher } from "../src/publisher.ts"
 import { TAG_JS } from "../src/tag.ts"
@@ -72,8 +72,61 @@ test("golden edge vectors match the worker helpers", () => {
 test("ref is injected only into wa.me and ig.me", () => {
   const token = refToken("session-1")
   const wa = new URL(injectRef("https://wa.me/15551212?text=Hello", token))
-  assert.match(wa.searchParams.get("text") ?? "", /\[Ref: #PQWW\]/)
+  assert.equal(wa.searchParams.get("text"), "Hello [Ref: #PQWW]")
   const ig = new URL(injectRef("https://ig.me/m/shop", token))
-  assert.match(ig.searchParams.get("text") ?? "", /\[Ref: #PQWW\]/)
+  assert.equal(ig.searchParams.get("text"), "[Ref: #PQWW]")
   assert.equal(injectRef("https://example.com/path", token), "https://example.com/path")
+  assert.equal(injectRef(wa.toString(), token), wa.toString())
+})
+
+test("served tag delegates clicks, preserves text, and does not write cookies", () => {
+  assert.doesNotMatch(TAG_JS, /document\.cookie\s*=/)
+  assert.match(TAG_JS, /document\.addEventListener\("click"/)
+  assert.match(TAG_JS, /closest\("a"\)/)
+  assert.match(TAG_JS, /,true\);/)
+  assert.match(TAG_JS, /new URLSearchParams\(location\.search\)/)
+  assert.match(TAG_JS, /searchParams\.get\("text"\)/)
+  assert.match(TAG_JS, /searchParams\.set\("text"/)
+  assert.match(TAG_JS, /navigator\.sendBeacon/)
+  assert.match(TAG_JS, /keepalive:true/)
+  assert.match(TAG_JS, /cookie\("cv_ref"\)/)
+  assert.doesNotMatch(TAG_JS, /querySelectorAll\("a"\)/)
+})
+
+test("worker Set-Cookie is HttpOnly and _fbc is fb.1.epoch.fbclid", async () => {
+  const publisher = new MemoryPublisher()
+  const script = await handleRequest(
+    new Request("https://t.brand.com/t.js?fbclid=IwAR", { headers: { "cf-connecting-ip": "203.0.113.9" } }),
+    "us-east",
+    publisher,
+    50,
+  )
+  const scriptCookies = script.headers.getSetCookie()
+  const attr = scriptCookies.find((cookie) => cookie.startsWith("cv_attr=")) ?? ""
+  const ref = scriptCookies.find((cookie) => cookie.startsWith("cv_ref=")) ?? ""
+  const fbc = scriptCookies.find((cookie) => cookie.startsWith("_fbc=")) ?? ""
+  assert.match(attr, /HttpOnly/)
+  assert.equal(attr, sessionCookie(refToken("203.0.113.9")))
+  assert.doesNotMatch(ref, /HttpOnly/)
+  assert.equal(ref, refCookie(refToken("203.0.113.9")))
+  assert.equal(fbcValue(50, "IwAR"), "fb.1.50.IwAR")
+  assert.match(fbc, /_fbc=fb\.1\.50\.IwAR/)
+  assert.match(fbc, /HttpOnly/)
+  assert.equal(publisher.events.length, 0)
+
+  const collect = await handleRequest(
+    new Request("https://t.brand.com/collect", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: "_fbc=stale" },
+      body: JSON.stringify({ fbclid: "IwAR" }),
+    }),
+    "us-east",
+    publisher,
+    50,
+  )
+  const collectCookies = collect.headers.getSetCookie()
+  assert.match(collectCookies.find((cookie) => cookie.startsWith("cv_attr=")) ?? "", /HttpOnly/)
+  assert.match(collectCookies.find((cookie) => cookie.startsWith("_fbc=")) ?? "", /_fbc=fb\.1\.50\.IwAR/)
+  assert.equal(publisher.events[0]?.clicks._fbc, "fb.1.50.IwAR")
+  assert.equal(publisher.events[0]?.clicks.fbclid, "IwAR")
 })

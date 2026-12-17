@@ -1,0 +1,41 @@
+:root {
+  --brand: #115496;
+  --ink: #000000;
+  --paper: #ffffff;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+a { color: var(--brand); }
+
+header, main, footer { padding: 1.5rem; }
+
+nav { display: flex; gap: 1rem; flex-wrap: wrap; }
+
+nav a, button, select, input {
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0.4rem 0.7rem;
+  font: inherit;
+}
+
+button, nav a.action {
+  background: var(--brand);
+  color: var(--paper);
+  border-color: var(--brand);
+}
+
+table { border-collapse: collapse; width: 100%; }
+
+th, td { border: 1px solid var(--ink); text-align: left; padding: 0.4rem; }
+
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }

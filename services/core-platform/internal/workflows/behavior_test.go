@@ -42,6 +42,26 @@ func TestHeartbeatAlertsOnDay12And13(t *testing.T) {
 	env.AssertExpectations(t)
 }
 
+func TestHumanApprovalSignal(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	env.RegisterDelayedCallback(func() {
+		env.SignalWorkflow(HumanApprovalSignal, Approval{Decision: "approve", Confidence: 0.72})
+	}, time.Millisecond)
+	env.ExecuteWorkflow(humanApproval)
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	rejected := suite.NewTestWorkflowEnvironment()
+	rejected.RegisterDelayedCallback(func() {
+		rejected.SignalWorkflow(HumanApprovalSignal, Approval{Decision: "reject", Confidence: 0.2})
+	}, time.Millisecond)
+	rejected.ExecuteWorkflow(humanApproval)
+	if err := rejected.GetWorkflowError(); err == nil {
+		t.Fatal("low confidence")
+	}
+}
+
 func TestQualityRatings(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	for _, rating := range []string{"GREEN", "YELLOW", "RED"} {

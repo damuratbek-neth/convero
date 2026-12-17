@@ -4,7 +4,7 @@ CONVERO is B2B Server-Side Attribution Analytics, Conversions API Infrastructure
 
 `convero.example` is a provisional hostname. It is not a production domain.
 
-Genesis ships contracts, cell-aware schemas, and process skeletons. The confidence cascade in ADR 002 is documentation. Services do not execute it.
+The confidence cascade in ADR 002 runs in `ai-revenue-engine` with deterministic fakes. Sprint 4 adds the web app, Paddle quota reconciliation, and read-only MCP. Live Meta, live Paddle, and live model calls stay off.
 
 ## Bounded contexts
 
@@ -12,7 +12,7 @@ Genesis ships contracts, cell-aware schemas, and process skeletons. The confiden
 flowchart LR
   subgraph edge [Edge]
     bridge[edge-bridge Worker]
-    web[web-app health route]
+    web[web-app]
   end
   subgraph ingest [core-ingest Rust]
     sig[signature verify]
@@ -107,10 +107,11 @@ Every published record uses the `KafkaEnvelope` in `contracts/proto/v1/common.pr
 
 The Kafka wire target is Apache Kafka 4.4.0 in KRaft mode. The local broker process is Redpanda, which speaks the Kafka API. See the license note in `docs/licenses/dependency-policy.md`.
 
-## What genesis deliberately leaves unwired
+## What stays unwired for launch
 
-- No product screen in `apps/web-app`. The only route is `GET /health`.
-- No CAPI dispatcher, no Paddle client, no Meta onboarding activity.
-- Workflow functions return `ErrSkeleton`.
-- The Redpanda publisher is a trait plus an envelope builder. The native client is not linked.
-- The revenue engine does not score, forecast, or call another service.
+- The web app reads a deterministic fixture. It does not open a live ClickHouse connection, and it does not invent `ctwa_clid`.
+- Paddle checkout in the browser is a sandbox adapter. `core-ingest` still verifies the webhook HMAC. `core-platform` reconciles the five subscription and transaction events into `paddle_subscriptions`.
+- MCP tools are read-only and refuse a workspace that does not match the bearer token. Raw email and phone values are redacted.
+- `HumanApprovalWorkflow` waits for the `human_approval` signal. The PWA queue emits that signal. A live Temporal cluster is not required for the fixture screen.
+- The Redpanda publisher remains a trait plus an envelope builder. The native client is not linked.
+- Live Gemini, Deepgram, Meta, and Paddle credentials are not called from tests.

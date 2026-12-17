@@ -1,4 +1,4 @@
-import { parseClicks, readCookie, refToken, sessionCookie } from "./capture.ts"
+import { edgeCookies, fbcValue, parseClicks, readCookie, refToken } from "./capture.ts"
 import { MemoryPublisher, type BridgeEvent, type Publisher } from "./publisher.ts"
 import { SessionWindow } from "./session.ts"
 import { TAG_JS } from "./tag.ts"
@@ -24,9 +24,19 @@ export async function handleRequest(request: Request, regionId: string, publishe
     return Response.json({ status: "ok", service: "edge-bridge" })
   }
   if (request.method === "GET" && (url.pathname === "/t.js" || url.pathname === "/")) {
-    return new Response(TAG_JS, {
-      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" },
+    const headers = new Headers({
+      "content-type": "text/javascript; charset=utf-8",
+      "cache-control": "private, no-store",
     })
+    const jar = request.headers.get("cookie") ?? ""
+    const ip = request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for") ?? ""
+    const ref = readCookie(jar, "cv_ref") || refToken(ip || "anonymous")
+    const session = readCookie(jar, "cv_attr") || ref
+    const fbclid = url.searchParams.get("fbclid") ?? ""
+    for (const cookie of edgeCookies(session, ref, fbclid ? fbcValue(now, fbclid) : "")) {
+      headers.append("set-cookie", cookie)
+    }
+    return new Response(TAG_JS, { headers })
   }
   if (!region) return new Response("region", { status: 400 })
   if (request.method !== "POST" || url.pathname !== "/collect") {
@@ -44,7 +54,8 @@ export async function handleRequest(request: Request, regionId: string, publishe
   }
   const headerCookies = request.headers.get("cookie") ?? ""
   const fbp = readCookie(headerCookies, "_fbp")
-  const fbc = readCookie(headerCookies, "_fbc")
+  const fbclid = clicks.fbclid ?? ""
+  const fbc = fbclid ? fbcValue(now, fbclid) : readCookie(headerCookies, "_fbc")
   if (fbp) clicks._fbp = fbp
   if (fbc) clicks._fbc = fbc
   const clientIp = request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for") ?? ""
@@ -62,12 +73,12 @@ export async function handleRequest(request: Request, regionId: string, publishe
     user_agent: userAgent,
   }
   await publisher.publish(event)
-  return new Response(JSON.stringify({ ref, at: now }), {
-    headers: {
-      "content-type": "application/json",
-      "set-cookie": sessionCookie(JSON.stringify({ ref, clicks, client_ip: clientIp, user_agent: userAgent })),
-    },
-  })
+  const headers = new Headers({ "content-type": "application/json" })
+  const session = JSON.stringify({ ref, clicks, client_ip: clientIp, user_agent: userAgent })
+  for (const cookie of edgeCookies(session, ref, fbclid ? fbc : "")) {
+    headers.append("set-cookie", cookie)
+  }
+  return new Response(JSON.stringify({ ref, at: now }), { headers })
 }
 
 export function clicksFromQuery(query: string): Record<string, string> {

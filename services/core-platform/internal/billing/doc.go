@@ -1,6 +1,4 @@
-// Package billing is the Paddle fiat boundary. Genesis does not call Paddle.
+// Package billing reconciles verified Paddle webhooks into workspace quotas.
 package billing
-
-type Store struct{}
 
 func Boundary() string { return "billing" }

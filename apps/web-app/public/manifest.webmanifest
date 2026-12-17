@@ -1,0 +1,11 @@
+{
+  "name": "Convero",
+  "short_name": "Convero",
+  "start_url": "/app/queue",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#115496",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

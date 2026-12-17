@@ -72,3 +72,21 @@ export function fallbackMatch(saved: Fingerprint, seen: Fingerprint): boolean {
 export function sessionCookie(value: string): string {
   return `cv_attr=${encodeURIComponent(value)}; HttpOnly; Secure; Path=/; Max-Age=180; SameSite=Lax`
 }
+
+export function refCookie(token: string): string {
+  return `cv_ref=${encodeURIComponent(token)}; Secure; Path=/; Max-Age=180; SameSite=Lax`
+}
+
+export function fbcValue(epochMs: number, fbclid: string): string {
+  return `fb.1.${epochMs}.${fbclid}`
+}
+
+export function fbcCookie(value: string): string {
+  return `_fbc=${encodeURIComponent(value)}; HttpOnly; Secure; Path=/; Max-Age=7776000; SameSite=Lax`
+}
+
+export function edgeCookies(sessionValue: string, ref: string, fbc: string): string[] {
+  const cookies = [sessionCookie(sessionValue), refCookie(ref)]
+  if (fbc) cookies.push(fbcCookie(fbc))
+  return cookies
+}

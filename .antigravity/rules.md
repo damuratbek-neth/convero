@@ -4,7 +4,7 @@ Read `AGENTS.md` before any diff. This file is the short constitution. If the tw
 
 ## Hard stop
 
-Sprint 3 covers the edge bridge and the revenue cascade. The Marketing API accumulator stays off unless `META_ACCUMULATOR_ENABLED=true`. No UI screens. Sprint 4 waits for review. Production platform startup fails without the Postgres CAPI ledger.
+Sprint 4 covers the web app, Paddle reconciliation, and read-only MCP. The Marketing API accumulator stays off unless `META_ACCUMULATOR_ENABLED=true`. Final MVP review waits. Production platform startup fails without the Postgres CAPI ledger.
 
 Positioning copy, and only this sentence when a description is required: "B2B Server-Side Attribution Analytics, Conversions API Infrastructure & Revenue Telemetry SaaS".
 

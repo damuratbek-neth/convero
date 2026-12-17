@@ -20,8 +20,6 @@ const (
 	HistoryErrorAudit             = 2593109
 )
 
-var ErrSkeleton = errors.New("convero: workflow skeleton has no implementation")
-
 func Names() []string {
 	return []string{
 		CoexistenceOnboardingWorkflow,
@@ -190,4 +188,21 @@ func DispatchActivity(ctx context.Context, event capi.Event) (capi.Result, error
 	return engine.Dispatch(ctx, event)
 }
 
-func humanApproval(workflow.Context) error { return ErrSkeleton }
+const HumanApprovalSignal = "human_approval"
+
+type Approval struct {
+	Decision   string
+	Confidence float64
+}
+
+func humanApproval(ctx workflow.Context) error {
+	var decision Approval
+	workflow.GetSignalChannel(ctx, HumanApprovalSignal).Receive(ctx, &decision)
+	if decision.Decision != "approve" && decision.Decision != "reject" {
+		return errors.New("decision")
+	}
+	if decision.Confidence < 0.65 || decision.Confidence > 0.93 {
+		return errors.New("confidence")
+	}
+	return nil
+}
