@@ -56,15 +56,6 @@ func TestTokenEnvelopeAndRLS(t *testing.T) {
 	if err != nil || string(opened) != "tenant-token" {
 		t.Fatalf("open %q %v", opened, err)
 	}
-	vault := NewCellVault()
-	vault.Put("ws-a", rec)
-	if _, err := vault.Read("ws-b", rec.ObjectKey); err == nil {
-		t.Fatal("cross-workspace read")
-	}
-	got, err := vault.Read("ws-a", rec.ObjectKey)
-	if err != nil || got.SHA256Hex != rec.SHA256Hex {
-		t.Fatal(err)
-	}
 }
 
 func bytes32() []byte {

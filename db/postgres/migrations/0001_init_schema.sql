@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS pii_vault (
   region_id region_id NOT NULL,
   kms_key_id text NOT NULL,
   dek_wrapped bytea NOT NULL,
+  ciphertext bytea NOT NULL,
   algorithm text NOT NULL DEFAULT 'AES-256-GCM',
   object_key text NOT NULL,
   sha256_hex text NOT NULL,
@@ -123,6 +124,9 @@ CREATE TABLE IF NOT EXISTS pii_vault (
   CONSTRAINT pii_vault_sha256 CHECK (sha256_hex ~ '^[0-9a-f]{64}$'),
   CONSTRAINT pii_vault_object_prefix CHECK (object_key LIKE (region_id::text || '/%'))
 );
+
+ALTER TABLE pii_vault ADD COLUMN IF NOT EXISTS ciphertext bytea NOT NULL DEFAULT '\x'::bytea;
+ALTER TABLE pii_vault ALTER COLUMN ciphertext DROP DEFAULT;
 
 CREATE TABLE IF NOT EXISTS conversations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -366,7 +370,7 @@ REVOKE UPDATE, DELETE ON audit_logs FROM convero_app;
 GRANT INSERT, SELECT ON audit_logs TO convero_app;
 
 COMMENT ON TABLE pii_vault IS
-  'Envelope metadata only. Plaintext stays in the cell object store under region_id/.';
+  'Per-tenant envelope. ciphertext is AES-256-GCM under dek_wrapped. Plaintext is not stored. object_key starts with region_id/.';
 COMMENT ON TABLE identity_graph IS
   'gclid, gbraid, wbraid, and ttclid are stored raw. Never SHA-256 ctwa_clid, fbp, fbc, client_ip_address, client_user_agent, ig_sid, or page_scoped_user_id.';
 COMMENT ON TABLE capi_idempotency_ledger IS

@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"sync"
 )
 
 type VaultRecord struct {
@@ -18,31 +17,6 @@ type VaultRecord struct {
 	ObjectKey  string
 	SHA256Hex  string
 	RegionID   string
-}
-
-type CellVault struct {
-	mu   sync.Mutex
-	rows map[string]VaultRecord
-}
-
-func NewCellVault() *CellVault {
-	return &CellVault{rows: map[string]VaultRecord{}}
-}
-
-func (c *CellVault) Put(workspace string, rec VaultRecord) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.rows[workspace+"\n"+rec.ObjectKey] = rec
-}
-
-func (c *CellVault) Read(callerWorkspace, objectKey string) (VaultRecord, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	rec, ok := c.rows[callerWorkspace+"\n"+objectKey]
-	if !ok {
-		return VaultRecord{}, errors.New("rls")
-	}
-	return rec, nil
 }
 
 func SealToken(kek, plaintext []byte, region, objectID string) (VaultRecord, error) {

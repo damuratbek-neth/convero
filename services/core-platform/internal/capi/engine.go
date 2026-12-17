@@ -85,7 +85,7 @@ type Engine struct {
 	Jitter      func() float64
 	MaxAttempts int
 	limiter     *Limiter
-	ledger      *Ledger
+	ledger      LedgerStore
 	snaps       *Snapshots
 }
 
@@ -98,9 +98,24 @@ func NewEngine() *Engine {
 		MaxAttempts: 5,
 		Sender:      SenderFunc(func(context.Context, Event) error { return nil }),
 		limiter:     NewLimiter(MessagesPerSec),
-		ledger:      NewLedger(),
+		ledger:      NewMemoryLedger(),
 		snaps:       NewSnapshots(),
 	}
+}
+
+var durable LedgerStore
+
+func ConfigureLedger(store LedgerStore) {
+	durable = store
+}
+
+func NewDurableEngine() (*Engine, error) {
+	if durable == nil {
+		return nil, errors.New("capi ledger is not configured")
+	}
+	engine := NewEngine()
+	engine.ledger = durable
+	return engine, nil
 }
 
 func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
@@ -128,16 +143,20 @@ func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
 	}
 	name := event.EventName
 	now := e.Now()
+	if _, ok, err := e.ledger.Get(ctx, event); err != nil {
+		return Result{}, err
+	} else if ok {
+		return Result{Disposition: "duplicate", EventName: name, Topic: TopicQueue, Key: event.DatasetID, Hashed: hashed, Custom: custom, Snapshot: snapshot, Attempts: 0}, nil
+	}
 	if !event.EventTime.IsZero() && now.Sub(event.EventTime) > Freshness {
 		if name == "Purchase" {
 			name = "QualifiedLead"
 		} else {
-			e.ledger.Put(ledgerKey(event), "rejected_stale")
+			if err := e.ledger.Commit(ctx, event, "rejected_stale"); err != nil {
+				return Result{}, err
+			}
 			return Result{Disposition: "rejected_stale", EventName: name, Topic: TopicQueue, Key: event.DatasetID}, nil
 		}
-	}
-	if _, ok := e.ledger.Get(ledgerKey(event)); ok {
-		return Result{Disposition: "duplicate", EventName: name, Topic: TopicQueue, Key: event.DatasetID, Hashed: hashed, Custom: custom, Snapshot: snapshot, Attempts: 0}, nil
 	}
 	if !e.limiter.Allow(event.PhoneNumberID, now) {
 		return Result{Disposition: "rate_limited", EventName: name, Topic: TopicQueue, Key: event.DatasetID}, nil
@@ -149,7 +168,9 @@ func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
 		attempts++
 		last = e.Sender.Send(ctx, event)
 		if last == nil {
-			e.ledger.Put(ledgerKey(event), "accepted")
+			if err := e.ledger.Commit(ctx, event, "accepted"); err != nil {
+				return Result{}, err
+			}
 			return Result{
 				Disposition: "accepted",
 				EventName:   name,
@@ -292,29 +313,36 @@ func (l *Limiter) Allow(phone string, now time.Time) bool {
 	return true
 }
 
-// Ledger is the in-process capi_idempotency_ledger. The key matches
+// LedgerStore is capi_idempotency_ledger. The key is
 // (workspace_id, channel, dataset_id, event_id).
-type Ledger struct {
+type LedgerStore interface {
+	Get(ctx context.Context, event Event) (disposition string, ok bool, err error)
+	Commit(ctx context.Context, event Event, disposition string) error
+}
+
+type MemoryLedger struct {
 	mu   sync.Mutex
 	rows map[string]string
 }
 
-func NewLedger() *Ledger { return &Ledger{rows: map[string]string{}} }
+func NewMemoryLedger() *MemoryLedger { return &MemoryLedger{rows: map[string]string{}} }
 
-func (l *Ledger) Put(key, disposition string) {
+func (l *MemoryLedger) Get(_ context.Context, event Event) (string, bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.rows[key]; ok {
-		return
-	}
-	l.rows[key] = disposition
+	value, ok := l.rows[ledgerKey(event)]
+	return value, ok, nil
 }
 
-func (l *Ledger) Get(key string) (string, bool) {
+func (l *MemoryLedger) Commit(_ context.Context, event Event, disposition string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	value, ok := l.rows[key]
-	return value, ok
+	key := ledgerKey(event)
+	if _, ok := l.rows[key]; ok {
+		return nil
+	}
+	l.rows[key] = disposition
+	return nil
 }
 
 type Snapshots struct {

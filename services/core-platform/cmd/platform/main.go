@@ -11,6 +11,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	"convero.example/core-platform/internal/capi"
 	"convero.example/core-platform/internal/meta"
 	"convero.example/core-platform/internal/workflows"
 )
@@ -25,12 +26,16 @@ func main() {
 			"workflows": workflows.Names(),
 		})
 	})
+	db := openDB()
+	if db != nil {
+		capi.ConfigureLedger(capi.NewPostgresLedger(db))
+	}
 	meta.NewDeletionHandler(
 		[]byte(os.Getenv("META_APP_SECRET")),
 		meta.AppDomain(),
 		envOr("REGION_ID", "us-east"),
 		os.Getenv("DELETION_WORKSPACE_ID"),
-		deletionStore(),
+		deletionStore(db),
 	).Register(mux)
 	meta.MaybeStart(context.Background())
 	server := &http.Server{
@@ -48,15 +53,22 @@ func envOr(name, fallback string) string {
 	return fallback
 }
 
-func deletionStore() meta.DeletionStore {
+func openDB() *sql.DB {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		log.Print("DATABASE_URL is empty; data deletion status stays in process memory")
-		return meta.NewMemoryDeletionStore()
+		return nil
 	}
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
-		log.Fatalf("deletion store: %v", err)
+		log.Fatalf("database: %v", err)
+	}
+	return db
+}
+
+func deletionStore(db *sql.DB) meta.DeletionStore {
+	if db == nil {
+		return meta.NewMemoryDeletionStore()
 	}
 	return meta.NewPostgresDeletionStore(db)
 }

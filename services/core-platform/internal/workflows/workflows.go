@@ -183,7 +183,11 @@ func capiDispatch(ctx workflow.Context, event capi.Event) (capi.Result, error) {
 }
 
 func DispatchActivity(ctx context.Context, event capi.Event) (capi.Result, error) {
-	return capi.NewEngine().Dispatch(ctx, event)
+	engine, err := capi.NewDurableEngine()
+	if err != nil {
+		return capi.Result{}, err
+	}
+	return engine.Dispatch(ctx, event)
 }
 
 func humanApproval(workflow.Context) error { return ErrSkeleton }
