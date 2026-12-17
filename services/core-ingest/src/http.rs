@@ -9,11 +9,11 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::idempotency::{self, IdempotencyStore, MemoryStore};
+use crate::idempotency::{self, Claim, MemoryStore};
 use crate::ids;
 use crate::payments::{self, PaymentSecrets};
 use crate::pii;
-use crate::publish::{self, Outbound};
+use crate::publish::{self, AckPolicy, Broker};
 use crate::signature;
 use crate::trace;
 
@@ -25,14 +25,14 @@ pub struct AppState {
     pub verify_token: String,
     pub payment_secrets: PaymentSecrets,
     pub region_id: String,
-    pub outbound: Arc<dyn Outbound>,
+    pub broker: Arc<dyn Broker>,
     pub memory: Arc<Mutex<MemoryStore>>,
     pub valkey_url: Option<String>,
     pub google_wave2: bool,
 }
 
 impl AppState {
-    pub fn from_env(outbound: Arc<dyn Outbound>) -> Self {
+    pub fn from_env(broker: Arc<dyn Broker>) -> Self {
         let region_id = env_string("REGION_ID");
         Self {
             meta_secret: env_string("META_APP_SECRET"),
@@ -43,7 +43,7 @@ impl AppState {
             } else {
                 region_id
             },
-            outbound,
+            broker,
             memory: Arc::new(Mutex::new(MemoryStore::default())),
             valkey_url: std::env::var("VALKEY_URL")
                 .ok()
@@ -228,7 +228,7 @@ async fn accept(
     traceparent: String,
 ) -> Response {
     let full = idempotency::key(&workspace_id, &identity);
-    let reserved = match reserve_key(state, &full).await {
+    let claim = match begin_key(state, &full).await {
         Ok(value) => value,
         Err(()) => {
             return json_response(
@@ -237,8 +237,12 @@ async fn accept(
             );
         }
     };
-    if !reserved {
-        return json_response(StatusCode::OK, json!({"duplicate": true}));
+    match claim {
+        Claim::Duplicate => return json_response(StatusCode::OK, json!({"duplicate": true})),
+        Claim::InFlight => {
+            return json_response(StatusCode::SERVICE_UNAVAILABLE, json!({"error": "pending"}));
+        }
+        Claim::Owned => {}
     }
     let built = publish::envelope(&publish::PublishRequest {
         topic: topic.to_string(),
@@ -249,33 +253,56 @@ async fn accept(
         payload,
     });
     let Ok(envelope) = built else {
-        release_key(state, &full).await;
+        let _ = abort_key(state, &full).await;
         return json_response(StatusCode::BAD_REQUEST, json!({"error": "envelope"}));
     };
-    if publish::assert_sprint_contract(&envelope).is_err()
-        || state.outbound.enqueue(&envelope).is_err()
-    {
-        release_key(state, &full).await;
-        return json_response(StatusCode::SERVICE_UNAVAILABLE, json!({"error": "queue"}));
+    if publish::assert_sprint_contract(&envelope).is_err() {
+        let _ = abort_key(state, &full).await;
+        return json_response(StatusCode::BAD_REQUEST, json!({"error": "envelope"}));
     }
-    json_response(StatusCode::ACCEPTED, json!({"accepted": true}))
+    let policy = AckPolicy::broker();
+    let acked = tokio::time::timeout(policy.timeout, state.broker.publish(&envelope, policy)).await;
+    match acked {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) | Err(_) => {
+            let _ = abort_key(state, &full).await;
+            return json_response(StatusCode::SERVICE_UNAVAILABLE, json!({"error": "broker"}));
+        }
+    }
+    match promote_key(state, &full).await {
+        Ok(true) => json_response(StatusCode::OK, json!({"accepted": true})),
+        _ => {
+            let _ = abort_key(state, &full).await;
+            json_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"error": "idempotency"}),
+            )
+        }
+    }
 }
 
-async fn reserve_key(state: &AppState, full: &str) -> Result<bool, ()> {
+async fn begin_key(state: &AppState, full: &str) -> Result<Claim, ()> {
     if let Some(url) = &state.valkey_url {
-        return idempotency::reserve_valkey(url, full).await.map_err(|_| ());
+        return idempotency::begin_valkey(url, full).await.map_err(|_| ());
     }
     let mut store = state.memory.lock().unwrap_or_else(|err| err.into_inner());
-    Ok(store.reserve(full))
+    Ok(store.begin(full))
 }
 
-async fn release_key(state: &AppState, full: &str) {
+async fn promote_key(state: &AppState, full: &str) -> Result<bool, ()> {
     if let Some(url) = &state.valkey_url {
-        let _ = idempotency::release_valkey(url, full).await;
-        return;
+        return idempotency::promote_valkey(url, full).await.map_err(|_| ());
     }
     let mut store = state.memory.lock().unwrap_or_else(|err| err.into_inner());
-    store.release(full);
+    Ok(store.promote(full))
+}
+
+async fn abort_key(state: &AppState, full: &str) -> Result<bool, ()> {
+    if let Some(url) = &state.valkey_url {
+        return idempotency::abort_valkey(url, full).await.map_err(|_| ());
+    }
+    let mut store = state.memory.lock().unwrap_or_else(|err| err.into_inner());
+    Ok(store.abort(full))
 }
 
 fn reject_body(body: &Bytes) -> Option<Response> {
@@ -329,12 +356,55 @@ fn json_response(status: StatusCode, body: Value) -> Response {
 type Response = axum::response::Response;
 
 #[cfg(test)]
-struct FullQueue;
+struct GateBroker {
+    entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    release: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+}
 
 #[cfg(test)]
-impl Outbound for FullQueue {
-    fn enqueue(&self, _envelope: &publish::Envelope) -> Result<(), &'static str> {
-        Err("queue full")
+impl Broker for GateBroker {
+    fn publish<'a>(
+        &'a self,
+        _envelope: &'a publish::Envelope,
+        _policy: publish::AckPolicy,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(), publish::BrokerError>> + Send + 'a>,
+    > {
+        let entered = self
+            .entered
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .take();
+        let release = self
+            .release
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .take();
+        Box::pin(async move {
+            if let Some(sender) = entered {
+                let _ = sender.send(());
+            }
+            if let Some(receiver) = release {
+                let _ = receiver.await;
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+struct FailBroker;
+
+#[cfg(test)]
+impl Broker for FailBroker {
+    fn publish<'a>(
+        &'a self,
+        _envelope: &'a publish::Envelope,
+        _policy: publish::AckPolicy,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(), publish::BrokerError>> + Send + 'a>,
+    > {
+        Box::pin(async { Err(publish::BrokerError::Ack) })
     }
 }
 
@@ -366,7 +436,7 @@ mod tests {
                 paddle: SECRET.to_string(),
             },
             region_id: "us-east".to_string(),
-            outbound: Arc::new(log),
+            broker: Arc::new(log),
             memory: Arc::new(Mutex::new(MemoryStore::default())),
             valkey_url: None,
             google_wave2: true,
@@ -449,7 +519,7 @@ mod tests {
                 .unwrap()
         };
         let (status, value) = send(app.clone(), request()).await;
-        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(status, StatusCode::OK);
         assert_eq!(value["accepted"], true);
         let (status, value) = send(app, request()).await;
         assert_eq!(status, StatusCode::OK);
@@ -481,7 +551,7 @@ mod tests {
                 .unwrap()
         };
         let (status, _) = send(app.clone(), request()).await;
-        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(status, StatusCode::OK);
         let (status, value) = send(app, request()).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(value["duplicate"], true);
@@ -518,7 +588,7 @@ mod tests {
             .body(Body::from(body.to_vec()))
             .unwrap();
         let (status, _) = send(app, request).await;
-        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(status, StatusCode::OK);
         let records = log.records();
         assert_eq!(records[0].topic, "revenue.signals.detected");
         assert_eq!(records[0].key, WORKSPACE);
@@ -529,7 +599,7 @@ mod tests {
         let memory = Arc::new(Mutex::new(MemoryStore::default()));
         let body = whatsapp("wamid.retry");
         let blocked = AppState {
-            outbound: Arc::new(FullQueue),
+            broker: Arc::new(FailBroker),
             memory: memory.clone(),
             ..state(SharedLog::default())
         };
@@ -546,12 +616,62 @@ mod tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         let log = SharedLog::default();
         let open = AppState {
-            outbound: Arc::new(log.clone()),
+            broker: Arc::new(log.clone()),
             memory,
             ..state(SharedLog::default())
         };
         let (status, _) = send(open, request()).await;
-        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(status, StatusCode::OK);
         assert_eq!(log.records().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn concurrent_duplicate_during_pending_does_not_publish() {
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let memory = Arc::new(Mutex::new(MemoryStore::default()));
+        let body = whatsapp("wamid.concurrent");
+        let gate = AppState {
+            broker: Arc::new(GateBroker {
+                entered: Mutex::new(Some(entered_tx)),
+                release: Mutex::new(Some(release_rx)),
+            }),
+            memory: memory.clone(),
+            ..state(SharedLog::default())
+        };
+        fn posted(raw: &[u8]) -> Request<Body> {
+            Request::builder()
+                .method("POST")
+                .uri("/webhooks/meta")
+                .header("x-hub-signature-256", sign(raw))
+                .header("x-workspace-id", WORKSPACE)
+                .body(Body::from(raw.to_vec()))
+                .unwrap()
+        }
+        let first_body = body.clone();
+        let first = tokio::spawn(async move { send(gate, posted(&first_body)).await });
+        entered_rx.await.unwrap();
+        let second = AppState {
+            broker: Arc::new(SharedLog::default()),
+            memory: memory.clone(),
+            ..state(SharedLog::default())
+        };
+        let (status, value) = send(second, posted(&body)).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(value["error"], "pending");
+        release_tx.send(()).unwrap();
+        let (status, value) = first.await.unwrap();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(value["accepted"], true);
+        let log = SharedLog::default();
+        let third = AppState {
+            broker: Arc::new(log.clone()),
+            memory,
+            ..state(SharedLog::default())
+        };
+        let (status, value) = send(third, posted(&body)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(value["duplicate"], true);
+        assert!(log.records().is_empty());
     }
 }

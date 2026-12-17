@@ -1,5 +1,8 @@
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::trace;
 
@@ -82,6 +85,79 @@ pub trait Outbound: Send + Sync {
     fn enqueue(&self, envelope: &Envelope) -> Result<(), &'static str>;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Acks {
+    All,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AckPolicy {
+    pub acks: Acks,
+    pub timeout: Duration,
+}
+
+impl AckPolicy {
+    pub const fn broker() -> Self {
+        Self {
+            acks: Acks::All,
+            timeout: Duration::from_secs(2),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrokerError {
+    Ack,
+    Timeout,
+    Backpressure,
+}
+
+pub trait Broker: Send + Sync {
+    fn publish<'a>(
+        &'a self,
+        envelope: &'a Envelope,
+        policy: AckPolicy,
+    ) -> Pin<Box<dyn Future<Output = Result<(), BrokerError>> + Send + 'a>>;
+}
+
+pub struct LoopbackBroker;
+
+impl Broker for LoopbackBroker {
+    fn publish<'a>(
+        &'a self,
+        _envelope: &'a Envelope,
+        policy: AckPolicy,
+    ) -> Pin<Box<dyn Future<Output = Result<(), BrokerError>> + Send + 'a>> {
+        Box::pin(async move {
+            if policy.acks != Acks::All || policy.timeout.is_zero() {
+                return Err(BrokerError::Ack);
+            }
+            Ok(())
+        })
+    }
+}
+
+pub struct UnlinkedKafkaBroker {
+    pub brokers: Vec<String>,
+}
+
+impl Broker for UnlinkedKafkaBroker {
+    fn publish<'a>(
+        &'a self,
+        envelope: &'a Envelope,
+        policy: AckPolicy,
+    ) -> Pin<Box<dyn Future<Output = Result<(), BrokerError>> + Send + 'a>> {
+        Box::pin(async move {
+            // No Kafka client is linked. A configured broker still fails closed
+            // instead of pretending acks=all completed.
+            if self.brokers.is_empty() || policy.acks != Acks::All || envelope.key.is_empty() {
+                return Err(BrokerError::Ack);
+            }
+            Err(BrokerError::Ack)
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct RecordingPublisher {
     pub sent: Vec<Envelope>,
@@ -115,6 +191,26 @@ impl Outbound for SharedLog {
             .unwrap_or_else(|err| err.into_inner())
             .push(envelope.clone());
         Ok(())
+    }
+}
+
+impl Broker for SharedLog {
+    fn publish<'a>(
+        &'a self,
+        envelope: &'a Envelope,
+        policy: AckPolicy,
+    ) -> Pin<Box<dyn Future<Output = Result<(), BrokerError>> + Send + 'a>> {
+        let record = envelope.clone();
+        Box::pin(async move {
+            if policy.acks != Acks::All {
+                return Err(BrokerError::Ack);
+            }
+            self.sent
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .push(record);
+            Ok(())
+        })
     }
 }
 

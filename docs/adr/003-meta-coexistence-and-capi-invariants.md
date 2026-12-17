@@ -39,7 +39,7 @@ Messaging CAPI does not auto-dedup. The ledger table is `capi_idempotency_ledger
 
 ### Telemetry firewall
 
-A health-safe flag strips PHI from CAPI custom parameters. The flag is data in the validator. The stripper is not implemented.
+A health-safe flag strips PHI from CAPI custom parameters. The flag is data in the validator. `internal/capi` strips those parameters when the flag is set.
 
 ### Data deletion
 
@@ -53,7 +53,7 @@ Meta `signed_request` is verified with HMAC-SHA256. Key material is shredded in 
 
 - A Meta rule change edits the JSON, this ADR, and `AGENTS.md` in one diff, then adds a defect-log row if the old rule was wrong.
 - Hashing a never-hash field is a failed ingest, not a warning.
-- Workflow names `CoexistenceOnboardingWorkflow`, `CoexistenceHeartbeatGuardian`, and `WabaQualityMonitor` exist so the later activities have a type to land on. They contain no Graph calls.
+- `CoexistenceOnboardingWorkflow`, `CoexistenceHeartbeatGuardian`, and `WabaQualityMonitor` run as Temporal workflows. Graph calls sit behind activities. Phone registration stays out of the onboarding path.
 
 ## Alternatives considered
 

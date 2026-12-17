@@ -1,28 +1,58 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 pub const TTL_SECONDS: u64 = 48 * 60 * 60;
+pub const PENDING_LEASE_MS: u64 = 30_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Pending,
+    Accepted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Claim {
+    Owned,
+    Duplicate,
+    InFlight,
+}
 
 pub fn key(workspace_id: &str, event_id: &str) -> String {
     format!("idemp:{workspace_id}:{event_id}")
 }
 
-pub trait IdempotencyStore {
-    fn reserve(&mut self, key: &str) -> bool;
-    fn release(&mut self, key: &str);
-}
-
 #[derive(Debug, Default)]
 pub struct MemoryStore {
-    keys: HashSet<String>,
+    phases: HashMap<String, Phase>,
 }
 
-impl IdempotencyStore for MemoryStore {
-    fn reserve(&mut self, key: &str) -> bool {
-        self.keys.insert(key.to_string())
+impl MemoryStore {
+    pub fn begin(&mut self, key: &str) -> Claim {
+        match self.phases.get(key) {
+            Some(Phase::Accepted) => Claim::Duplicate,
+            Some(Phase::Pending) => Claim::InFlight,
+            None => {
+                self.phases.insert(key.to_string(), Phase::Pending);
+                Claim::Owned
+            }
+        }
     }
 
-    fn release(&mut self, key: &str) {
-        self.keys.remove(key);
+    pub fn promote(&mut self, key: &str) -> bool {
+        if self.phases.get(key) == Some(&Phase::Pending) {
+            self.phases.insert(key.to_string(), Phase::Accepted);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn abort(&mut self, key: &str) -> bool {
+        if self.phases.get(key) == Some(&Phase::Pending) {
+            self.phases.remove(key);
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -39,28 +69,70 @@ pub fn ig_echo_fingerprint(sender: &str, recipient: &str, timestamp: &str, body:
     hex::encode(hasher.finalize())
 }
 
-pub async fn reserve_valkey(url: &str, key: &str) -> Result<bool, redis::RedisError> {
+const PROMOTE_LUA: &str = r#"
+if redis.call('GET', KEYS[1]) == 'pending' then
+  redis.call('SET', KEYS[1], 'accepted', 'EX', ARGV[1])
+  return 1
+end
+return 0
+"#;
+
+const ABORT_LUA: &str = r#"
+if redis.call('GET', KEYS[1]) == 'pending' then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
+"#;
+
+async fn valkey_conn(url: &str) -> Result<redis::aio::MultiplexedConnection, redis::RedisError> {
     let client = redis::Client::open(url)?;
-    let mut connection = client.get_multiplexed_async_connection().await?;
+    client.get_multiplexed_async_connection().await
+}
+
+pub async fn begin_valkey(url: &str, key: &str) -> Result<Claim, redis::RedisError> {
+    let mut connection = valkey_conn(url).await?;
     let set: Option<String> = redis::cmd("SET")
         .arg(key)
-        .arg("1")
+        .arg("pending")
         .arg("NX")
-        .arg("EX")
+        .arg("PX")
+        .arg(PENDING_LEASE_MS)
+        .query_async(&mut connection)
+        .await?;
+    if set.is_some() {
+        return Ok(Claim::Owned);
+    }
+    let current: Option<String> = redis::cmd("GET")
+        .arg(key)
+        .query_async(&mut connection)
+        .await?;
+    Ok(match current.as_deref() {
+        Some("accepted") => Claim::Duplicate,
+        _ => Claim::InFlight,
+    })
+}
+
+pub async fn promote_valkey(url: &str, key: &str) -> Result<bool, redis::RedisError> {
+    let mut connection = valkey_conn(url).await?;
+    let updated: i64 = redis::cmd("EVAL")
+        .arg(PROMOTE_LUA)
+        .arg(1)
+        .arg(key)
         .arg(TTL_SECONDS)
         .query_async(&mut connection)
         .await?;
-    Ok(set.is_some())
+    Ok(updated == 1)
 }
 
-pub async fn release_valkey(url: &str, key: &str) -> Result<(), redis::RedisError> {
-    let client = redis::Client::open(url)?;
-    let mut connection = client.get_multiplexed_async_connection().await?;
-    let _: i64 = redis::cmd("DEL")
+pub async fn abort_valkey(url: &str, key: &str) -> Result<bool, redis::RedisError> {
+    let mut connection = valkey_conn(url).await?;
+    let deleted: i64 = redis::cmd("EVAL")
+        .arg(ABORT_LUA)
+        .arg(1)
         .arg(key)
         .query_async(&mut connection)
         .await?;
-    Ok(())
+    Ok(deleted == 1)
 }
 
 #[cfg(test)]
@@ -68,14 +140,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reserve_is_once_per_key() {
+    fn two_phase_lease_promotes_only_after_ack() {
         let mut store = MemoryStore::default();
         let key = key("ws", "evt");
-        assert!(store.reserve(&key));
-        assert!(!store.reserve(&key));
-        store.release(&key);
-        assert!(store.reserve(&key));
+        assert_eq!(store.begin(&key), Claim::Owned);
+        assert_eq!(store.begin(&key), Claim::InFlight);
+        assert!(store.abort(&key));
+        assert_eq!(store.begin(&key), Claim::Owned);
+        assert!(store.promote(&key));
+        assert_eq!(store.begin(&key), Claim::Duplicate);
+        assert!(!store.abort(&key));
         assert_eq!(TTL_SECONDS, 172_800);
+        assert_eq!(PENDING_LEASE_MS, 30_000);
     }
 
     #[test]

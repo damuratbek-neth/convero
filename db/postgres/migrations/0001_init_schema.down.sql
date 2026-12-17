@@ -1,4 +1,5 @@
 DROP TABLE IF EXISTS
+  data_deletion_requests,
   audit_logs,
   paddle_subscriptions,
   capi_idempotency_ledger,

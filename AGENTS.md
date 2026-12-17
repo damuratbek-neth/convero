@@ -4,7 +4,7 @@ CONVERO is B2B Server-Side Attribution Analytics, Conversions API Infrastructure
 
 The hostname `convero.example` is provisional. It is not a production domain.
 
-Sprint 1 is the approved webhook, data-deletion, and Marketing API accumulator scope. UI screens stay out. Sprint 2 waits for review. The hostname, when a default is required, comes from `APP_DOMAIN`.
+Sprint 2 is coexistence, the CAPI engine, and broker-acked ingest. UI screens stay out. Sprint 3 waits for review. The hostname, when a default is required, comes from `APP_DOMAIN`.
 
 ## Versions
 
@@ -35,8 +35,8 @@ One monorepo. Data and packages do not cross these boundaries except through `co
 | Path | Runtime | Genesis scope |
 | --- | --- | --- |
 | `contracts/` | Protobuf v3, ConnectRPC, OpenAPI 3.1 | Schemas, topic keys, Meta v27.0 validators |
-| `services/core-ingest` | Rust 1.100.1, axum, tokio | Meta and payment webhooks, Valkey 48h idempotency, SHA-256 PII, average hash, Kafka record queue |
-| `services/core-platform` | Go 1.27.5, Temporal SDK | Meta data deletion callback, Marketing API accumulator off by default, workflow type names |
+| `services/core-ingest` | Rust 1.100.1, axum, tokio | Meta and payment webhooks, two-phase Valkey idempotency, broker ack before HTTP 200 |
+| `services/core-platform` | Go 1.27.5, Temporal SDK | Coexistence workflows, CAPI dispatch, data deletion stored in Postgres, Marketing API accumulator off by default |
 | `services/ai-revenue-engine` | Python 3.12, FastAPI | Isolated process, health only |
 | `apps/edge-bridge` | TypeScript 7, Cloudflare Workers | Worker skeleton |
 | `apps/web-app` | TypeScript 7, React 19.3, Next.js 16.5 | Health route only, no screens |
@@ -80,7 +80,7 @@ The machine-checked copy is `contracts/validators/meta_v27.json`. `contracts/val
 
 ## Cascade
 
-The confidence cascade, the 20 messages per second cap per `phone_number_id`, and `PredictedValue = P(Sale) * E[AOV]` are documented in ADR 002. They are not implemented.
+The CAPI token bucket enforces 20 messages per second per `phone_number_id`. The confidence cascade and `PredictedValue = P(Sale) * E[AOV]` stay in ADR 002 and are not implemented.
 
 ## Topics
 
@@ -118,7 +118,7 @@ A diff that skips this plan is incomplete even if it compiles.
 - gitleaks and the SAST steps in `.github/workflows/ci.yml` pass.
 - Schemas, contracts, and config contain no unfinished markers.
 - No new GPL, AGPL, BUSL-1.1, or SSPL language dependency.
-- The diff does not add a UI screen. Sprint 2 waits for review.
+- The diff does not add a UI screen. Sprint 3 waits for review.
 
 ## How to update this file when a defect is caught
 

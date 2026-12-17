@@ -54,6 +54,7 @@ POSTGRES_TABLES = (
     "capi_idempotency_ledger",
     "paddle_subscriptions",
     "audit_logs",
+    "data_deletion_requests",
 )
 CLICKHOUSE_TABLES = (
     "ad_spend_hourly",

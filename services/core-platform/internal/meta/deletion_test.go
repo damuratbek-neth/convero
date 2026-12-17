@@ -13,8 +13,9 @@ import (
 
 func TestSignedRequestAndStatus(t *testing.T) {
 	secret := []byte("app-secret")
-	queue := NewMemoryQueue()
-	handler := NewDeletionHandler(secret, "status.test", queue)
+	store := NewMemoryDeletionStore()
+	const workspace = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	handler := NewDeletionHandler(secret, "status.test", "us-east", workspace, store)
 	mux := http.NewServeMux()
 	handler.Register(mux)
 
@@ -33,19 +34,22 @@ func TestSignedRequestAndStatus(t *testing.T) {
 	if !strings.Contains(response.Body.String(), `"confirmation_code"`) {
 		t.Fatalf("code %s", response.Body.String())
 	}
-	jobs := queue.Jobs()
-	if len(jobs) != 1 || !jobs[0].ShredDEK || !jobs[0].PurgeVault || jobs[0].UserID != "user-1" {
-		t.Fatalf("job %#v", jobs)
+	rows := store.Records()
+	if len(rows) != 1 || !rows[0].ShredDEK || !rows[0].PurgeVault || rows[0].UserID != "user-1" || rows[0].Status != "queued" {
+		t.Fatalf("row %#v", rows)
+	}
+	if !strings.HasPrefix(response.Body.String(), "{") || !strings.Contains(response.Body.String(), "https://status.test/") {
+		t.Fatalf("url %s", response.Body.String())
 	}
 
-	statusReq := httptest.NewRequest(http.MethodGet, "/compliance/meta/data-deletion/status?code="+jobs[0].ConfirmationCode, nil)
+	statusReq := httptest.NewRequest(http.MethodGet, "/compliance/meta/data-deletion/status?code="+rows[0].ConfirmationCode, nil)
 	statusRes := httptest.NewRecorder()
 	mux.ServeHTTP(statusRes, statusReq)
 	if statusRes.Code != http.StatusOK || !strings.Contains(statusRes.Body.String(), `"status":"queued"`) {
 		t.Fatalf("lookup %d %s", statusRes.Code, statusRes.Body.String())
 	}
 
-	samePath := httptest.NewRequest(http.MethodGet, "/compliance/meta/data-deletion?code="+jobs[0].ConfirmationCode, nil)
+	samePath := httptest.NewRequest(http.MethodGet, "/compliance/meta/data-deletion?code="+rows[0].ConfirmationCode, nil)
 	sameRes := httptest.NewRecorder()
 	mux.ServeHTTP(sameRes, samePath)
 	if sameRes.Code != http.StatusOK {
@@ -54,7 +58,7 @@ func TestSignedRequestAndStatus(t *testing.T) {
 }
 
 func TestBadSignedRequestIsRejected(t *testing.T) {
-	handler := NewDeletionHandler([]byte("app-secret"), "status.test", NewMemoryQueue())
+	handler := NewDeletionHandler([]byte("app-secret"), "status.test", "us-east", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", NewMemoryDeletionStore())
 	mux := http.NewServeMux()
 	handler.Register(mux)
 	form := url.Values{"signed_request": {"aaaa.eyJ1c2VyX2lkIjoidXNlci0xIn0"}}

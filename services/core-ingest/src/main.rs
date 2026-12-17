@@ -1,13 +1,19 @@
 use std::sync::Arc;
 
 use core_ingest::http::{AppState, router};
-use core_ingest::publish::{BoundedQueue, Envelope};
+use core_ingest::publish::{Broker, LoopbackBroker, UnlinkedKafkaBroker};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (queue, incoming) = BoundedQueue::pair(1024);
-    std::thread::spawn(move || drain(incoming));
-    let state = AppState::from_env(Arc::new(queue));
+    let brokers = std::env::var("KAFKA_BROKERS").unwrap_or_default();
+    let broker: Arc<dyn Broker> = if brokers.is_empty() {
+        Arc::new(LoopbackBroker)
+    } else {
+        Arc::new(UnlinkedKafkaBroker {
+            brokers: brokers.split(',').map(str::to_string).collect(),
+        })
+    };
+    let state = AppState::from_env(broker);
     if !matches!(
         state.region_id.as_str(),
         "us-east" | "eu-central" | "me-central"
@@ -17,15 +23,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8081").await?;
     axum::serve(listener, router(state)).await?;
     Ok(())
-}
-
-fn drain(incoming: std::sync::mpsc::Receiver<Envelope>) {
-    while let Ok(envelope) = incoming.recv() {
-        eprintln!(
-            "kafka record topic={} region={} bytes={}",
-            envelope.topic,
-            envelope.region_id,
-            envelope.payload.len()
-        );
-    }
 }

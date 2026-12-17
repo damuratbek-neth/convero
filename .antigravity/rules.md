@@ -4,7 +4,7 @@ Read `AGENTS.md` before any diff. This file is the short constitution. If the tw
 
 ## Hard stop
 
-Sprint 1 covers webhook ingest, the Meta data deletion callback, and the Marketing API accumulator. The accumulator stays off unless `META_ACCUMULATOR_ENABLED=true`. No UI screens. Sprint 2 waits for review.
+Sprint 2 covers broker-acked ingest, coexistence workflows, and the CAPI engine. The Marketing API accumulator stays off unless `META_ACCUMULATOR_ENABLED=true`. No UI screens. Sprint 3 waits for review.
 
 Positioning copy, and only this sentence when a description is required: "B2B Server-Side Attribution Analytics, Conversions API Infrastructure & Revenue Telemetry SaaS".
 

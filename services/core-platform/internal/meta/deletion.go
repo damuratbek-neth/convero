@@ -1,6 +1,7 @@
 package meta
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,58 +12,38 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 )
 
-type DeletionJob struct {
+type DeletionRecord struct {
 	ConfirmationCode string
+	RegionID         string
+	WorkspaceID      string
 	UserID           string
+	Status           string
 	ShredDEK         bool
 	PurgeVault       bool
 }
 
-type DeletionQueue interface {
-	Enqueue(job DeletionJob) error
-}
-
-type MemoryQueue struct {
-	mu   sync.Mutex
-	jobs []DeletionJob
-}
-
-func NewMemoryQueue() *MemoryQueue {
-	return &MemoryQueue{}
-}
-
-func (q *MemoryQueue) Enqueue(job DeletionJob) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.jobs = append(q.jobs, job)
-	return nil
-}
-
-func (q *MemoryQueue) Jobs() []DeletionJob {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	out := make([]DeletionJob, len(q.jobs))
-	copy(out, q.jobs)
-	return out
+type DeletionStore interface {
+	Save(ctx context.Context, row DeletionRecord) error
+	Status(ctx context.Context, workspaceID, code string) (string, bool, error)
 }
 
 type DeletionHandler struct {
-	secret []byte
-	domain string
-	queue  DeletionQueue
-	mu     sync.Mutex
-	status map[string]string
+	secret    []byte
+	domain    string
+	region    string
+	workspace string
+	store     DeletionStore
 }
 
-func NewDeletionHandler(secret []byte, domain string, queue DeletionQueue) *DeletionHandler {
+func NewDeletionHandler(secret []byte, domain, region, workspace string, store DeletionStore) *DeletionHandler {
 	return &DeletionHandler{
-		secret: secret,
-		domain: domain,
-		queue:  queue,
-		status: map[string]string{},
+		secret:    secret,
+		domain:    domain,
+		region:    region,
+		workspace: workspace,
+		store:     store,
 	}
 }
 
@@ -73,7 +54,7 @@ func (h *DeletionHandler) Register(mux *http.ServeMux) {
 }
 
 func (h *DeletionHandler) post(w http.ResponseWriter, r *http.Request) {
-	if len(h.secret) == 0 || h.queue == nil {
+	if len(h.secret) == 0 || h.store == nil || h.workspace == "" || h.region == "" {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "secret"})
 		return
 	}
@@ -102,14 +83,19 @@ func (h *DeletionHandler) post(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "domain"})
 		return
 	}
-	job := DeletionJob{ConfirmationCode: code, UserID: userID, ShredDEK: true, PurgeVault: true}
-	if err := h.queue.Enqueue(job); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "queue"})
+	row := DeletionRecord{
+		ConfirmationCode: code,
+		RegionID:         h.region,
+		WorkspaceID:      h.workspace,
+		UserID:           userID,
+		Status:           "queued",
+		ShredDEK:         true,
+		PurgeVault:       true,
+	}
+	if err := h.store.Save(r.Context(), row); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store"})
 		return
 	}
-	h.mu.Lock()
-	h.status[code] = "queued"
-	h.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]string{"url": statusURL, "confirmation_code": code})
 }
 
@@ -119,9 +105,15 @@ func (h *DeletionHandler) get(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "code"})
 		return
 	}
-	h.mu.Lock()
-	status, ok := h.status[code]
-	h.mu.Unlock()
+	if h.store == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "store"})
+		return
+	}
+	status, ok, err := h.store.Status(r.Context(), h.workspace, code)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store"})
+		return
+	}
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "status"})
 		return

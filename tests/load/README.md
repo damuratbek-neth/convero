@@ -4,7 +4,7 @@ k6 runs against the local compose network. It does not target Meta, Paddle, or a
 
 `health.js` is the smoke script. One virtual user calls `GET /health` on core-ingest for 30 seconds and requires the failure rate to stay under 1 percent.
 
-`ingest.js` posts signed WhatsApp webhooks at 20 arrivals per second, one `phone_number_id`, and requires `http_req_duration` p95 under 15ms. It does not call Meta.
+`ingest.js` posts signed WhatsApp webhooks at 20 arrivals per second, one `phone_number_id`, and requires `http_req_duration` p95 under 15ms against the loopback broker mock. That number is broker-acked latency. A live Valkey and Kafka pair is a separate measurement. It does not call Meta. Success is HTTP 200.
 
 The local stages stay inside one cell:
 

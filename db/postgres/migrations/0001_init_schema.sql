@@ -82,6 +82,10 @@ CREATE TABLE IF NOT EXISTS ad_snapshots (
   region_id region_id NOT NULL,
   ad_account_id text NOT NULL,
   snapshot_date date NOT NULL,
+  ad_id text,
+  adset_id text,
+  campaign_id text,
+  creative_thumbnail text,
   object_key text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ad_snapshots_object_prefix CHECK (object_key LIKE (region_id::text || '/%'))
@@ -191,6 +195,18 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   recorded_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS data_deletion_requests (
+  confirmation_code text PRIMARY KEY,
+  workspace_id uuid NOT NULL REFERENCES workspaces (id),
+  region_id region_id NOT NULL,
+  user_id text NOT NULL,
+  status text NOT NULL,
+  shred_dek boolean NOT NULL,
+  purge_vault boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT data_deletion_status CHECK (status IN ('queued', 'shredded'))
+);
+
 CREATE INDEX IF NOT EXISTS meta_connections_workspace_idx
   ON meta_connections (workspace_id, region_id);
 CREATE INDEX IF NOT EXISTS ad_snapshots_workspace_idx
@@ -207,6 +223,9 @@ CREATE INDEX IF NOT EXISTS revenue_events_workspace_idx
   ON revenue_events (workspace_id, region_id, occurred_at);
 CREATE INDEX IF NOT EXISTS audit_logs_workspace_idx
   ON audit_logs (workspace_id, recorded_at);
+CREATE UNIQUE INDEX IF NOT EXISTS ad_snapshots_first_referral_idx
+  ON ad_snapshots (workspace_id, ad_id)
+  WHERE ad_id IS NOT NULL;
 
 DROP TRIGGER IF EXISTS meta_connections_region ON meta_connections;
 CREATE TRIGGER meta_connections_region
@@ -248,6 +267,11 @@ CREATE TRIGGER paddle_subscriptions_region
   BEFORE INSERT OR UPDATE ON paddle_subscriptions
   FOR EACH ROW EXECUTE FUNCTION app.enforce_workspace_region();
 
+DROP TRIGGER IF EXISTS data_deletion_requests_region ON data_deletion_requests;
+CREATE TRIGGER data_deletion_requests_region
+  BEFORE INSERT OR UPDATE ON data_deletion_requests
+  FOR EACH ROW EXECUTE FUNCTION app.enforce_workspace_region();
+
 DROP TRIGGER IF EXISTS audit_logs_region ON audit_logs;
 CREATE TRIGGER audit_logs_region
   BEFORE INSERT OR UPDATE ON audit_logs
@@ -278,6 +302,8 @@ ALTER TABLE paddle_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE paddle_subscriptions FORCE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs FORCE ROW LEVEL SECURITY;
+ALTER TABLE data_deletion_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE data_deletion_requests FORCE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS workspaces_tenant ON workspaces;
 CREATE POLICY workspaces_tenant ON workspaces
@@ -326,6 +352,11 @@ CREATE POLICY paddle_subscriptions_tenant ON paddle_subscriptions
 
 DROP POLICY IF EXISTS audit_logs_tenant ON audit_logs;
 CREATE POLICY audit_logs_tenant ON audit_logs
+  USING (workspace_id = current_setting('app.workspace_id', false)::uuid)
+  WITH CHECK (workspace_id = current_setting('app.workspace_id', false)::uuid);
+
+DROP POLICY IF EXISTS data_deletion_requests_tenant ON data_deletion_requests;
+CREATE POLICY data_deletion_requests_tenant ON data_deletion_requests
   USING (workspace_id = current_setting('app.workspace_id', false)::uuid)
   WITH CHECK (workspace_id = current_setting('app.workspace_id', false)::uuid);
 
