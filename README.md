@@ -2,7 +2,7 @@
 
 B2B Server-Side Attribution Analytics, Conversions API Infrastructure & Revenue Telemetry SaaS.
 
-This repository is the genesis bootstrap: contracts, schema, local infrastructure, and compile-clean service skeletons. It does not contain product screens or SaaS behavior. Sprint 1 waits for an explicit GO.
+This repository holds the genesis bootstrap plus Sprint 1 webhook ingest, the Meta data deletion callback, and a Marketing API accumulator that stays off unless `META_ACCUMULATOR_ENABLED=true`. It does not contain product screens. Sprint 2 waits for review.
 
 `convero.example` is a provisional hostname, not a production domain.
 

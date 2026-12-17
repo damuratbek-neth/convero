@@ -4,14 +4,14 @@ CONVERO is B2B Server-Side Attribution Analytics, Conversions API Infrastructure
 
 The hostname `convero.example` is provisional. It is not a production domain.
 
-Genesis is bootstrap only. Application business logic and UI screens wait for an explicit GO. Do not start Sprint 1 from this tree.
+Sprint 1 is the approved webhook, data-deletion, and Marketing API accumulator scope. UI screens stay out. Sprint 2 waits for review. The hostname, when a default is required, comes from `APP_DOMAIN`.
 
 ## Versions
 
 | Pin | Value |
 | --- | --- |
 | Rust | 1.100.1, edition 2024 |
-| Go | 1.27.4 |
+| Go | 1.27.5 |
 | Python | 3.12+ |
 | TypeScript | 7.0.2 |
 | React | 19.3.1 |
@@ -35,8 +35,8 @@ One monorepo. Data and packages do not cross these boundaries except through `co
 | Path | Runtime | Genesis scope |
 | --- | --- | --- |
 | `contracts/` | Protobuf v3, ConnectRPC, OpenAPI 3.1 | Schemas, topic keys, Meta v27.0 validators |
-| `services/core-ingest` | Rust 1.100.1, axum, tokio | Signature verify, Valkey 48h idempotency, SHA-256 PII, average hash, Redpanda publish seam |
-| `services/core-platform` | Go 1.27.4, Temporal SDK | Package boundaries and workflow type names |
+| `services/core-ingest` | Rust 1.100.1, axum, tokio | Meta and payment webhooks, Valkey 48h idempotency, SHA-256 PII, average hash, Kafka record queue |
+| `services/core-platform` | Go 1.27.5, Temporal SDK | Meta data deletion callback, Marketing API accumulator off by default, workflow type names |
 | `services/ai-revenue-engine` | Python 3.12, FastAPI | Isolated process, health only |
 | `apps/edge-bridge` | TypeScript 7, Cloudflare Workers | Worker skeleton |
 | `apps/web-app` | TypeScript 7, React 19.3, Next.js 16.5 | Health route only, no screens |
@@ -118,7 +118,7 @@ A diff that skips this plan is incomplete even if it compiles.
 - gitleaks and the SAST steps in `.github/workflows/ci.yml` pass.
 - Schemas, contracts, and config contain no unfinished markers.
 - No new GPL, AGPL, BUSL-1.1, or SSPL language dependency.
-- The diff does not add a UI screen or SaaS behavior.
+- The diff does not add a UI screen. Sprint 2 waits for review.
 
 ## How to update this file when a defect is caught
 
@@ -132,7 +132,8 @@ A diff that skips this plan is incomplete even if it compiles.
 | Date | Assumption that failed | Corrected rule | Lock |
 | --- | --- | --- | --- |
 | 2026-12-17 | None recorded at genesis. | This log starts empty. | `contracts/validators/check.py` |
+| 2026-12-17 | Go 1.27.4 was pinned while the 1.27.5 security patch was already published. | Go is 1.27.5 in `go.mod`, CI, Dockerfiles, and this file. | `.github/workflows/ci.yml` |
 
 ## Agent conduct
 
-Read this file and `.antigravity/rules.md` before a change. Prefer the validator and the ADRs over memory. Do not invent a production domain. Do not open a pull request unless the operator asks. Genesis stops at this bootstrap.
+Read this file and `.antigravity/rules.md` before a change. Prefer the validator and the ADRs over memory. Do not invent a production domain. Feature work lands on a branch and a pull request. Do not push that work to main.

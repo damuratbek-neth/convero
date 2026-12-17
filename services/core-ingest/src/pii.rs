@@ -38,6 +38,19 @@ pub fn normalize_email(raw: &str, google_wave2: bool) -> String {
     format!("{local}@{domain}")
 }
 
+pub fn hash_contact(
+    phone: &str,
+    email: &str,
+    google_wave2: bool,
+) -> Result<(String, String), &'static str> {
+    assert_hashable("ph")?;
+    assert_hashable("em")?;
+    Ok((
+        sha256_hex(normalize_phone(phone).as_bytes()),
+        sha256_hex(normalize_email(email, google_wave2).as_bytes()),
+    ))
+}
+
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -70,6 +83,21 @@ mod tests {
         assert!(assert_hashable("ph").is_ok());
         assert!(assert_hashable("fbp").is_err());
         assert!(assert_hashable("ctwa_clid").is_err());
+    }
+
+    #[test]
+    fn email_edge_cases() {
+        assert_eq!(normalize_phone("\u{0661}\u{0662}415"), "415");
+        assert_eq!(normalize_phone(""), "");
+        assert_eq!(
+            normalize_email("  A.B+tag+more@GoogleMail.com ", true),
+            "ab@googlemail.com"
+        );
+        assert_eq!(
+            normalize_email("A.B+tag@gmail.com", false),
+            "a.b+tag@gmail.com"
+        );
+        assert_eq!(normalize_email("NotAnEmail", true), "notanemail");
     }
 
     #[test]

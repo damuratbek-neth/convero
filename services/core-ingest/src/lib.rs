@@ -1,10 +1,14 @@
-//! Ingest skeleton. HTTP exposes health. The library holds the verify, reserve, hash, and publish seam.
+//! Ingest webhooks. Verify the raw body, reserve a 48h key, then enqueue a Kafka record.
 
+pub mod http;
 pub mod idempotency;
+pub mod ids;
+pub mod payments;
 pub mod phash;
 pub mod pii;
 pub mod publish;
 pub mod signature;
+pub mod trace;
 
 pub const IDEMPOTENCY_TTL_SECONDS: u64 = idempotency::TTL_SECONDS;
 
@@ -28,6 +32,7 @@ pub struct PrepareInput<'a> {
     pub google_wave2: bool,
     pub samples: &'a [u8; 64],
     pub payload: &'a [u8],
+    pub traceparent: &'a str,
 }
 
 pub fn prepare(input: &PrepareInput<'_>) -> Result<Prepared, &'static str> {
@@ -39,6 +44,8 @@ pub fn prepare(input: &PrepareInput<'_>) -> Result<Prepared, &'static str> {
         topic: input.topic.to_string(),
         key: input.record_key.to_string(),
         region_id: input.region_id.to_string(),
+        workspace_id: input.workspace_id.to_string(),
+        traceparent: input.traceparent.to_string(),
         payload: input.payload.to_vec(),
     })?;
     Ok(Prepared {
@@ -75,6 +82,7 @@ mod tests {
             google_wave2: true,
             samples: &samples,
             payload: b"{}",
+            traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
         })
         .unwrap();
         assert_eq!(prepared.idempotency_key, "idemp:ws:evt");

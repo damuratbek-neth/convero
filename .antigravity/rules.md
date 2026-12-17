@@ -4,17 +4,17 @@ Read `AGENTS.md` before any diff. This file is the short constitution. If the tw
 
 ## Hard stop
 
-Bootstrap only. No application business logic. No UI screens. No Sprint 1 until an explicit GO.
+Sprint 1 covers webhook ingest, the Meta data deletion callback, and the Marketing API accumulator. The accumulator stays off unless `META_ACCUMULATOR_ENABLED=true`. No UI screens. Sprint 2 waits for review.
 
 Positioning copy, and only this sentence when a description is required: "B2B Server-Side Attribution Analytics, Conversions API Infrastructure & Revenue Telemetry SaaS".
 
-Hostname, when one is required: `convero.example`. Call it provisional. Do not invent a production domain.
+Hostname, when one is required: the `APP_DOMAIN` environment value. The provisional default is `convero.example`. Do not invent a production domain.
 
 ## Contexts
 
 - `contracts/` owns Protobuf, ConnectRPC, OpenAPI 3.1, and the Meta v27.0 validator.
-- `services/core-ingest` is Rust 1.100.1 edition 2024. Skeleton: signature verify, Valkey 48h idempotency, SHA-256 PII, average hash, Redpanda publish seam.
-- `services/core-platform` is Go 1.27.4 plus the Temporal SDK. Packages: `tenants`, `billing`, `meta`, `capi`, `attribution`, `mcp`, `workflows`. Workflow names only.
+- `services/core-ingest` is Rust 1.100.1 edition 2024. Webhook verify, Valkey 48h idempotency, SHA-256 PII, average hash, Kafka record queue.
+- `services/core-platform` is Go 1.27.5 plus the Temporal SDK. Packages: `tenants`, `billing`, `meta`, `capi`, `attribution`, `mcp`, `workflows`. Workflow names stay registered. Data deletion and the flagged-off Marketing API accumulator live in `meta`.
 - `services/ai-revenue-engine` is an isolated Python 3.12 FastAPI process.
 - `apps/edge-bridge` is a TypeScript 7 Cloudflare Worker skeleton.
 - `apps/web-app` is TypeScript 7, React 19.3, Next.js 16.5. Health route only.

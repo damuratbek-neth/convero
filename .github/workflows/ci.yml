@@ -38,7 +38,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
 
       - name: go test
         working-directory: services/core-platform
@@ -110,3 +110,48 @@ jobs:
           (cd services/core-platform && gosec ./...)
           python -m pip install bandit==1.9.4
           bandit -r services/ai-revenue-engine contracts/validators scripts evals/golden_harness -q
+
+  data-plane:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local-dev-only
+          POSTGRES_DB: convero
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d convero"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      clickhouse:
+        image: clickhouse/clickhouse-server:26.11.18
+        env:
+          CLICKHOUSE_DB: convero
+          CLICKHOUSE_USER: convero
+          CLICKHOUSE_PASSWORD: local-dev-only
+        ports:
+          - 8123:8123
+        options: >-
+          --health-cmd "clickhouse-client --user convero --password local-dev-only --query SELECT 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: postgres client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: migration up down, rls isolation, clickhouse ddl
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: local-dev-only
+          PGDATABASE: convero
+          CH_URL: http://127.0.0.1:8123
+          CH_USER: convero
+          CH_PASSWORD: local-dev-only
+        run: scripts/data-plane-check.sh

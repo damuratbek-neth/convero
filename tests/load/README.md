@@ -2,9 +2,11 @@
 
 k6 runs against the local compose network. It does not target Meta, Paddle, or a customer workspace.
 
-Genesis ships one smoke script, `health.js`. One virtual user calls `GET /health` on core-ingest for 30 seconds and requires the failure rate to stay under 1 percent.
+`health.js` is the smoke script. One virtual user calls `GET /health` on core-ingest for 30 seconds and requires the failure rate to stay under 1 percent.
 
-After an explicit GO, extend the same script in three stages, still on a local cell:
+`ingest.js` posts signed WhatsApp webhooks at 20 arrivals per second, one `phone_number_id`, and requires `http_req_duration` p95 under 15ms. It does not call Meta.
+
+The local stages stay inside one cell:
 
 | Stage | Virtual users | Duration | Intent |
 | --- | --- | --- | --- |
@@ -12,10 +14,11 @@ After an explicit GO, extend the same script in three stages, still on a local c
 | Steady | 10 | 2m | Idempotency reserve stays unique |
 | Cap | 20 per phone_number_id | 2m | Matches the CAPI pace in ADR 002 |
 
-Thresholds to add with the cap stage: `http_req_failed` under 1 percent, and `http_req_duration` p95 under 250ms on the local broker. Do not raise the cap above 20 messages per second per `phone_number_id`.
+`ingest.js` locks the cap stage: `http_req_failed` under 1 percent, and `http_req_duration` p95 under 15ms. Do not raise the cap above 20 messages per second per `phone_number_id`.
 
 Run the smoke when the ingest skeleton is listening:
 
 ```bash
 BASE_URL=http://127.0.0.1:8081 k6 run tests/load/health.js
+META_APP_SECRET=test-secret BASE_URL=http://127.0.0.1:8081 k6 run tests/load/ingest.js
 ```

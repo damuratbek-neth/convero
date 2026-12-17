@@ -1,4 +1,4 @@
-.PHONY: up down proto migrate lint test license-check
+.PHONY: up down proto migrate lint test license-check data-plane-check
 
 up:
 	docker compose up -d
@@ -32,3 +32,6 @@ test:
 
 license-check:
 	python3 scripts/license-check.py
+
+data-plane-check:
+	scripts/data-plane-check.sh

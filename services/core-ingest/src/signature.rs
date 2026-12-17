@@ -3,6 +3,29 @@ use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 
+pub fn verify_hmac_sha256(secret: &[u8], message: &[u8], mac: &[u8]) -> bool {
+    let Ok(mut hasher) = HmacSha256::new_from_slice(secret) else {
+        return false;
+    };
+    hasher.update(message);
+    hasher.verify_slice(mac).is_ok()
+}
+
+/// Compares every byte. A length mismatch still walks the longer input.
+pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    let len = left.len().max(right.len());
+    if len == 0 {
+        return true;
+    }
+    let mut diff = u8::from(left.len() != right.len());
+    for index in 0..len {
+        let a = left.get(index).copied().unwrap_or(0);
+        let b = right.get(index).copied().unwrap_or(0);
+        diff |= a ^ b;
+    }
+    diff == 0
+}
+
 pub fn verify_meta_signature(secret: &[u8], body: &[u8], header: &str) -> bool {
     let Some(encoded) = header.strip_prefix("sha256=") else {
         return false;
@@ -10,11 +33,7 @@ pub fn verify_meta_signature(secret: &[u8], body: &[u8], header: &str) -> bool {
     let Ok(provided) = hex::decode(encoded) else {
         return false;
     };
-    let Ok(mut mac) = HmacSha256::new_from_slice(secret) else {
-        return false;
-    };
-    mac.update(body);
-    mac.verify_slice(&provided).is_ok()
+    verify_hmac_sha256(secret, body, &provided)
 }
 
 pub fn verify_signed_request(secret: &[u8], signed_request: &str) -> bool {
@@ -24,11 +43,7 @@ pub fn verify_signed_request(secret: &[u8], signed_request: &str) -> bool {
     let Ok(sig) = base64url_decode(encoded_sig) else {
         return false;
     };
-    let Ok(mut mac) = HmacSha256::new_from_slice(secret) else {
-        return false;
-    };
-    mac.update(payload.as_bytes());
-    mac.verify_slice(&sig).is_ok()
+    verify_hmac_sha256(secret, payload.as_bytes(), &sig)
 }
 
 fn base64url_decode(input: &str) -> Result<Vec<u8>, ()> {
@@ -98,6 +113,24 @@ mod tests {
         let signed = format!("{sig}.{payload}");
         assert!(verify_signed_request(secret, &signed));
         assert!(!verify_signed_request(b"other", &signed));
+    }
+
+    #[test]
+    fn equal_length_mismatch_is_rejected() {
+        let secret = b"app-secret";
+        let body = b"{\"ok\":true}";
+        let mut mac = HmacSha256::new_from_slice(secret).unwrap();
+        mac.update(body);
+        let mut bytes = mac.finalize().into_bytes().to_vec();
+        let flipped = {
+            bytes[0] ^= 0xff;
+            bytes.clone()
+        };
+        assert!(!verify_hmac_sha256(secret, body, &flipped));
+        assert!(!verify_hmac_sha256(secret, body, &bytes[..8]));
+        assert!(constant_time_eq(b"abcdef", b"abcdef"));
+        assert!(!constant_time_eq(b"abcdef", b"abcdeg"));
+        assert!(!constant_time_eq(b"abcdef", b"abc"));
     }
 
     fn base64url_encode(bytes: &[u8]) -> String {

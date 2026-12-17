@@ -1,6 +1,6 @@
 module convero.example/core-platform
 
-go 1.27.4
+go 1.27.5
 
 require go.temporal.io/sdk v1.53.0
 
