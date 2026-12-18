@@ -16,6 +16,7 @@ $PSQL -f db/postgres/migrations/0003_product_surface.sql
 $PSQL -f db/postgres/migrations/0004_approval_queue.sql
 $PSQL -f db/postgres/migrations/0005_capi_reserve.sql
 $PSQL -f db/postgres/migrations/0006_seats_and_operator.sql
+$PSQL -f db/postgres/migrations/0007_membership_lookup.sql
 $PSQL <<'SQL'
 DO $$
 BEGIN
@@ -154,6 +155,7 @@ $PSQL <<'SQL'
 REVOKE convero_app FROM rls_login;
 DROP ROLE rls_login;
 SQL
+$PSQL -f db/postgres/migrations/0007_membership_lookup.down.sql
 $PSQL -f db/postgres/migrations/0006_seats_and_operator.down.sql
 $PSQL -f db/postgres/migrations/0005_capi_reserve.down.sql
 $PSQL -f db/postgres/migrations/0004_approval_queue.down.sql

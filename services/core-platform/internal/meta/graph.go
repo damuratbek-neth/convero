@@ -34,6 +34,9 @@ func (g *GraphClient) FetchCreative(ctx context.Context, creativeID string) erro
 }
 
 func (g *GraphClient) get(ctx context.Context, path string) error {
+	if err := g.refuseLiveWithoutToken(); err != nil {
+		return err
+	}
 	if g.Token == "" {
 		return fmt.Errorf("meta token")
 	}
@@ -61,6 +64,9 @@ type CAPIResult struct {
 }
 
 func (g *GraphClient) Probe(ctx context.Context, phoneID string) (PhoneProbe, error) {
+	if err := g.refuseLiveWithoutToken(); err != nil {
+		return PhoneProbe{}, err
+	}
 	return ProbePhone(ctx, g.client(), g.BaseURL, phoneID)
 }
 
@@ -77,6 +83,9 @@ func (g *GraphClient) Ad(ctx context.Context, adID string) error {
 }
 
 func (g *GraphClient) call(ctx context.Context, path string) error {
+	if err := g.refuseLiveWithoutToken(); err != nil {
+		return err
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, g.BaseURL+path, nil)
 	if err != nil {
 		return err
@@ -130,6 +139,16 @@ func (g *GraphClient) client() *http.Client {
 		return g.HTTP
 	}
 	return &http.Client{Timeout: 10 * time.Second}
+}
+
+func (g *GraphClient) refuseLiveWithoutToken() error {
+	if g == nil || !liveGraphHost(g.BaseURL) {
+		return nil
+	}
+	if strings.TrimSpace(g.Token) == "" {
+		return fmt.Errorf("graph token")
+	}
+	return nil
 }
 
 func liveGraphHost(base string) bool {

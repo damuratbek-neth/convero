@@ -24,6 +24,15 @@ func TestLiveGraphRefusesWithoutAToken(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "token") || called {
 		t.Fatalf("err %v called %v", err, called)
 	}
+	if _, err = client.Probe(context.Background(), "15550001111"); err == nil || called {
+		t.Fatalf("probe %v called %v", err, called)
+	}
+	if err = client.History(context.Background(), "15550001111"); err == nil || called {
+		t.Fatalf("history %v called %v", err, called)
+	}
+	if err = client.SyncState(context.Background(), "15550001111"); err == nil || called {
+		t.Fatalf("sync %v called %v", err, called)
+	}
 }
 
 func TestEventsBodyKeepsClickFieldsRaw(t *testing.T) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { acceptInvite, mockLoginAllowed, type Invite } from "../lib/invites.ts"
+import { acceptInvite, mockLoginAllowed, oidcRefusal, type Invite } from "../lib/invites.ts"
 import { assertProductionReady, isProductionLock } from "../lib/production.ts"
 import { encodeSession, parseSession, switchedSession, type Session } from "../lib/session-cookie.ts"
 
@@ -74,4 +74,10 @@ test("a production session does not require a fixture workspace", () => {
   const parsed = parseSession(encodeSession(session), true)
   assert.equal(parsed?.workspaceId, "ws-real")
   assert.equal(parseSession(encodeSession({ ...session, provider: "mock" }), true), null)
+})
+
+test("oidc without an issuer or an invite does not open a session", () => {
+  assert.equal(oidcRefusal("", "client", "secret", true), "config")
+  assert.equal(oidcRefusal("https://issuer.example", "client", "secret", false), "invite")
+  assert.equal(oidcRefusal("https://issuer.example", "client", "secret", true), "")
 })

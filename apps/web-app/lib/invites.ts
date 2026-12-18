@@ -15,6 +15,12 @@ export function mockLoginAllowed(production: boolean, provider: string): boolean
   return !production && provider === "mock"
 }
 
+export function oidcRefusal(issuer: string, clientID: string, secret: string, invited: boolean): "config" | "invite" | "" {
+  if (issuer === "" || clientID === "" || secret === "") return "config"
+  if (!invited) return "invite"
+  return ""
+}
+
 export function acceptInvite(invites: Invite[], token: string, subject: string): Session | null {
   const invite = invites.find((item) => item.token === token && item.status === "pending")
   if (!invite || !subject) return null

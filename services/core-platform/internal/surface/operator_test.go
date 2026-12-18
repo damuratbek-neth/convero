@@ -8,6 +8,12 @@ import (
 	"testing"
 )
 
+func TestOperatorSQLDoesNotReadVault(t *testing.T) {
+	if operatorSQLReadsVault() {
+		t.Fatal("operator sql reads vault, phone, or email")
+	}
+}
+
 func TestOperatorSearchOmitsPIIUntilBreakGlass(t *testing.T) {
 	store := NewMemoryOperator(map[string]OperatorRecord{
 		"ws-1": {WorkspaceID: "ws-1", Name: "North", RegionID: "us-east", TierCents: 12900, NumberStatus: "connected", DeletionStatus: "none"},
