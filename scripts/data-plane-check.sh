@@ -176,6 +176,25 @@ if [ "${CELL_PLANE:-0}" = "1" ] && [ "${SKIP_CLICKHOUSE:-0}" = "1" ]; then
   exit 1
 fi
 if [ "${SKIP_CLICKHOUSE:-0}" != "1" ]; then
+  python3 - <<'PY'
+import os
+import time
+import urllib.request
+
+url = os.environ["CH_URL"].rstrip("/") + "/ping"
+last = "no response"
+for _ in range(60):
+    try:
+        with urllib.request.urlopen(url, timeout=2) as response:
+            if b"Ok" in response.read():
+                print("clickhouse ping ok")
+                break
+    except Exception as exc:
+        last = exc
+    time.sleep(2)
+else:
+    raise SystemExit(f"clickhouse ping failed: {last}")
+PY
   python3 scripts/clickhouse_apply.py
 fi
 
