@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "node --import ./test/register.mjs --experimental-strip-types --test test/invite.test.ts test/production.test.ts test/session-cookie.test.ts",
     "build": "next build",
     "start": "node scripts/start-standalone.mjs",
     "test:e2e": "playwright test"

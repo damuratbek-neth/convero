@@ -26,7 +26,7 @@ func (s *MemoryDeletionStore) Status(_ context.Context, workspaceID, code string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, row := range s.rows {
-		if row.WorkspaceID == workspaceID && row.ConfirmationCode == code {
+		if row.ConfirmationCode == code && (workspaceID == "" || row.WorkspaceID == workspaceID) {
 			return row.Status, true, nil
 		}
 	}

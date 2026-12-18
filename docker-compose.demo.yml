@@ -12,6 +12,7 @@ services:
     build: ./services/core-ingest
     environment:
       REGION_ID: us-east
+      DATABASE_URL: postgres://convero_login:local-dev-only@postgres:5432/convero?sslmode=disable
       VALKEY_URL: redis://valkey:6379
       KAFKA_HTTP_URL: http://redpanda:8082
       META_APP_SECRET: local-dev-only
@@ -20,8 +21,12 @@ services:
     ports:
       - "8081:8081"
     depends_on:
-      - valkey
-      - redpanda
+      demo-sql:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_started
+      redpanda:
+        condition: service_started
 
   core-platform:
     build: ./services/core-platform
@@ -29,7 +34,8 @@ services:
       APP_ENV: development
       APP_DOMAIN: localhost:3000
       REGION_ID: us-east
-      DATABASE_URL: postgres://postgres:local-dev-only@postgres:5432/convero?sslmode=disable
+      DATABASE_URL: postgres://convero_login:local-dev-only@postgres:5432/convero?sslmode=disable
+      VALKEY_URL: redis://valkey:6379
       CLICKHOUSE_URL: http://clickhouse:8123
       CLICKHOUSE_USER: convero
       CLICKHOUSE_PASSWORD: local-dev-only
@@ -43,10 +49,26 @@ services:
     ports:
       - "8082:8082"
     depends_on:
-      - postgres
-      - clickhouse
-      - temporal
-      - mock-external
+      demo-sql:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_started
+      temporal:
+        condition: service_started
+      mock-external:
+        condition: service_started
+      valkey:
+        condition: service_started
+
+  object-store:
+    image: python:3.12-slim
+    command: ["python", "/app/object_store.py"]
+    volumes:
+      - ./infra/demo/object_store.py:/app/object_store.py:ro
+    ports:
+      - "9000:9000"
 
   ai-revenue-engine:
     build: ./services/ai-revenue-engine
@@ -55,6 +77,7 @@ services:
       KAFKA_HTTP_URL: http://redpanda:8082
       GEMINI_BASE_URL: http://mock-external:8090
       DEEPGRAM_BASE_URL: http://mock-external:8090
+      OBJECT_STORE_URL: http://object-store:9000
     ports:
       - "8083:8083"
     depends_on:

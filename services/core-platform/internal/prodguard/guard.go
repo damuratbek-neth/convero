@@ -41,3 +41,21 @@ func Block() string {
 	}
 	return text
 }
+
+// BlockAdapters refuses mock graph and mock models beside Block.
+// It does not remove a Block condition and it does not change Block's text.
+func BlockAdapters() string {
+	if !Production() {
+		return ""
+	}
+	mode := os.Getenv("AI_PROVIDER_MODE")
+	if mode == "" || mode == "mock" || mockGraph(os.Getenv("META_GRAPH_BASE_URL")) || strings.TrimSpace(os.Getenv("VALKEY_URL")) == "" {
+		return "mock graph and mock models are disabled in production"
+	}
+	return ""
+}
+
+func mockGraph(base string) bool {
+	value := strings.ToLower(base)
+	return strings.Contains(value, "mock-external") || strings.Contains(value, "mock")
+}

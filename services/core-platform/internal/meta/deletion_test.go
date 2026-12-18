@@ -1,6 +1,7 @@
 package meta
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -54,6 +55,59 @@ func TestSignedRequestAndStatus(t *testing.T) {
 	mux.ServeHTTP(sameRes, samePath)
 	if sameRes.Code != http.StatusOK {
 		t.Fatalf("same path %d", sameRes.Code)
+	}
+}
+
+type memoryDirectory struct {
+	matches  []CellMatch
+	shredded []string
+}
+
+func (d *memoryDirectory) Matches(context.Context, string, string) ([]CellMatch, error) {
+	return d.matches, nil
+}
+
+func (d *memoryDirectory) Shred(_ context.Context, workspaceID string) error {
+	d.shredded = append(d.shredded, workspaceID)
+	return nil
+}
+
+func TestDeletionCoversEveryWorkspaceInTheCell(t *testing.T) {
+	secret := []byte("app-secret")
+	store := NewMemoryDeletionStore()
+	dir := &memoryDirectory{matches: []CellMatch{
+		{WorkspaceID: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", RegionID: "us-east"},
+		{WorkspaceID: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", RegionID: "us-east"},
+	}}
+	handler := NewDeletionHandler(secret, "status.test", "us-east", "", store).WithDirectory(dir)
+	mux := http.NewServeMux()
+	handler.Register(mux)
+	signed := signRequest(t, secret, `{"user_id":"user-1"}`)
+	form := url.Values{"signed_request": {signed}}
+	request := httptest.NewRequest(http.MethodPost, "/compliance/meta/data-deletion", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || len(store.Records()) != 2 || len(dir.shredded) != 2 {
+		t.Fatalf("status %d rows %#v shred %#v", response.Code, store.Records(), dir.shredded)
+	}
+	bad := url.Values{"signed_request": {"aaaa.eyJ1c2VyX2lkIjoidXNlci0xIn0"}}
+	before := len(store.Records())
+	badReq := httptest.NewRequest(http.MethodPost, "/compliance/meta/data-deletion", strings.NewReader(bad.Encode()))
+	badReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	badRes := httptest.NewRecorder()
+	mux.ServeHTTP(badRes, badReq)
+	if badRes.Code != http.StatusBadRequest || len(store.Records()) != before {
+		t.Fatalf("bad %d rows %d", badRes.Code, len(store.Records()))
+	}
+}
+
+func TestDomainWithSchemeDoesNotBuildAURL(t *testing.T) {
+	if _, err := deletionStatusURL("https://status.test", "abc"); err == nil {
+		t.Fatal("scheme was accepted")
+	}
+	if _, err := deletionStatusURL("status.test/path", "abc"); err == nil {
+		t.Fatal("slash was accepted")
 	}
 }
 

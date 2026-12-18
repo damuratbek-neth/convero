@@ -50,3 +50,22 @@ class WireTests(unittest.TestCase):
     def test_live_mode_does_not_invent_a_score(self) -> None:
         envelopes = route_payload(payload("Pix receipt paid $50", "wamid.e"), WorkspaceState(), "live")
         self.assertEqual(envelopes[0].payload["confidence"], 0.0)
+
+    def test_production_refuses_mock_models(self) -> None:
+        import os
+
+        from ai_revenue_engine.boot import production_block
+
+        previous = (os.environ.get("APP_ENV"), os.environ.get("AI_PROVIDER_MODE"))
+        os.environ["APP_ENV"] = "production"
+        os.environ["AI_PROVIDER_MODE"] = "mock"
+        try:
+            self.assertIn("disabled in production", production_block())
+            os.environ["AI_PROVIDER_MODE"] = "live"
+            self.assertEqual(production_block(), "")
+        finally:
+            for name, value in zip(("APP_ENV", "AI_PROVIDER_MODE"), previous, strict=True):
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value

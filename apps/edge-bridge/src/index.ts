@@ -1,5 +1,5 @@
 import { edgeCookies, fbcValue, parseClicks, readCookie, refToken } from "./capture.ts"
-import { MemoryPublisher, type BridgeEvent, type Publisher } from "./publisher.ts"
+import { KafkaHTTPPublisher, RejectingPublisher, type BridgeEvent, type Publisher } from "./publisher.ts"
 import { SessionWindow } from "./session.ts"
 import { TAG_JS } from "./tag.ts"
 
@@ -10,6 +10,7 @@ type Region = "us-east" | "eu-central" | "me-central"
 export interface Env {
   SESSIONS: DurableObjectNamespace
   REGION_ID?: string
+  KAFKA_HTTP_URL?: string
 }
 
 function regionOf(value: string | undefined): Region | null {
@@ -72,7 +73,11 @@ export async function handleRequest(request: Request, regionId: string, publishe
     client_ip: clientIp,
     user_agent: userAgent,
   }
-  await publisher.publish(event)
+  try {
+    await publisher.publish(event)
+  } catch {
+    return new Response("broker", { status: 503 })
+  }
   const headers = new Headers({ "content-type": "application/json" })
   const session = JSON.stringify({ ref, clicks, client_ip: clientIp, user_agent: userAgent })
   for (const cookie of edgeCookies(session, ref, fbclid ? fbc : "")) {
@@ -94,6 +99,9 @@ export default {
     const id = env.SESSIONS.idFromName(request.headers.get("cf-connecting-ip") ?? "anon")
     const stub = env.SESSIONS.get(id)
     await stub.fetch("https://session/touch", { method: "POST", body: request.url })
-    return handleRequest(request, env.REGION_ID ?? "us-east", new MemoryPublisher(), Date.now())
+    const publisher = env.KAFKA_HTTP_URL
+      ? new KafkaHTTPPublisher(env.KAFKA_HTTP_URL)
+      : new RejectingPublisher()
+    return handleRequest(request, env.REGION_ID ?? "us-east", publisher, Date.now())
   },
 }

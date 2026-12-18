@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -101,27 +100,53 @@ func persist(ctx context.Context, db *sql.DB, clickHouse attribution.Client, tem
 	if effect.Leakage {
 		return insertLeak(ctx, clickHouse, effect)
 	}
+	if effect.Dispatch && capi.HoldAutoDispatch(payingAccounts(ctx, db)) {
+		effect.Hitl = true
+		effect.Dispatch = false
+		if effect.Confidence < 0.65 {
+			effect.Confidence = 0.65
+		}
+	}
 	if effect.Hitl && temporalClient != nil {
 		workflowID := "hitl-" + effect.EventID
 		_, err := temporalClient.ExecuteWorkflow(ctx, temporal.StartWorkflowOptions{ID: workflowID, TaskQueue: taskQueue}, workflows.HumanApprovalWorkflow)
 		if err != nil {
 			return err
 		}
-		_, err = db.ExecContext(ctx, `
-			INSERT INTO approval_queue (workspace_id, region_id, workflow_id, event_id, confidence)
-			VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (workflow_id) DO NOTHING`,
-			effect.WorkspaceID, effect.RegionID, workflowID, effect.EventID, effect.Confidence)
-		return err
+		return withWorkspace(ctx, db, effect.WorkspaceID, func(tx *sql.Tx) error {
+			_, err = tx.ExecContext(ctx, `
+				INSERT INTO approval_queue (workspace_id, region_id, workflow_id, event_id, confidence)
+				VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (workflow_id) DO NOTHING`,
+				effect.WorkspaceID, effect.RegionID, workflowID, effect.EventID, effect.Confidence)
+			return err
+		})
 	}
 	if effect.Dispatch {
-		return writeTrace(ctx, clickHouse, effect)
+		status, emq, err := dispatchApproved(ctx, workflows.Approval{
+			Decision: "approve", WorkspaceID: effect.WorkspaceID, RegionID: effect.RegionID,
+			EventID: effect.EventID, Confidence: effect.Confidence,
+		})
+		if err != nil {
+			return err
+		}
+		return writeTrace(ctx, clickHouse, effect, status, emq)
 	}
 	return nil
 }
 
-func writeTrace(ctx context.Context, clickHouse attribution.Client, effect pipeline.Effect) error {
-	status, emq := capiResult(ctx, effect.EventID, effect.WorkspaceID, effect.AmountMinor)
+func payingAccounts(ctx context.Context, db *sql.DB) int {
+	if db == nil {
+		return 0
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT app.paying_account_count()").Scan(&count); err != nil {
+		return 0
+	}
+	return count
+}
+
+func writeTrace(ctx context.Context, clickHouse attribution.Client, effect pipeline.Effect, status int, emq float64) error {
 	steps := []string{"Ad Creative", "Edge Click", "Chat/Receipt", "Confidence and AOV Gate", fmt.Sprintf("CAPI HTTP %d", status), "EMQ", "OpenTelemetry trace id"}
 	campaign := effect.Source
 	if campaign == "" {
@@ -171,22 +196,58 @@ func writeTrace(ctx context.Context, clickHouse attribution.Client, effect pipel
 	return nil
 }
 
-func capiResult(ctx context.Context, eventID, workspaceID string, amount int) (int, float64) {
-	base := os.Getenv("META_GRAPH_BASE_URL")
-	if base == "" {
-		return 0, 0
+func dispatchApproved(ctx context.Context, decision workflows.Approval) (int, float64, error) {
+	if decision.Decision != "approve" {
+		return 0, 0, fmt.Errorf("approve")
 	}
-	body, err := json.Marshal(map[string]any{
-		"event_name": "Purchase", "event_id": eventID, "workspace_id": workspaceID, "value": amount,
-	})
+	eventID := decision.EventID
+	if eventID == "" {
+		eventID = "hitl"
+	}
+	dataset := decision.DatasetID
+	if dataset == "" {
+		dataset = envOr("META_DATASET_ID", "demo")
+	}
+	event := capi.Event{
+		WorkspaceID: decision.WorkspaceID,
+		RegionID:    envOr("REGION_ID", decision.RegionID),
+		DatasetID:   dataset,
+		EventID:     eventID,
+		EventName:   "Purchase",
+		Channel:     "messaging",
+		EventTime:   time.Now().UTC(),
+	}
+	engine, err := capi.NewDurableEngine()
 	if err != nil {
-		return 0, 0
+		return 0, 0, err
 	}
-	result, err := (&meta.GraphClient{BaseURL: base, Token: os.Getenv("META_ACCESS_TOKEN")}).Dispatch(ctx, envOr("META_DATASET_ID", "demo"), body)
-	if err != nil && result.Status == 0 {
-		return 0, 0
+	if raw := os.Getenv("VALKEY_URL"); raw != "" {
+		if gate, gateErr := capi.NewValkeyGate(raw); gateErr == nil {
+			engine.UseRateGate(gate)
+		}
 	}
-	return result.Status, result.EMQ
+	engine.Sender = meta.GraphSender{Client: &meta.GraphClient{
+		BaseURL: os.Getenv("META_GRAPH_BASE_URL"),
+		Token:   os.Getenv("META_ACCESS_TOKEN"),
+	}, AmountMinor: 0}
+	result, err := engine.Dispatch(ctx, event)
+	if err != nil {
+		if os.Getenv("KAFKA_HTTP_URL") != "" {
+			_ = pipeline.Produce(ctx, os.Getenv("KAFKA_HTTP_URL"), capi.TopicDLQ, dataset, map[string]any{
+				"event_id": eventID, "workspace_id": decision.WorkspaceID, "disposition": "dlq",
+			})
+		}
+		return 0, 0, err
+	}
+	if result.Disposition != "accepted" {
+		return 0, 0, fmt.Errorf("%s", result.Disposition)
+	}
+	if os.Getenv("KAFKA_HTTP_URL") != "" {
+		_ = pipeline.Produce(ctx, os.Getenv("KAFKA_HTTP_URL"), capi.TopicQueue, dataset, map[string]any{
+			"event_id": eventID, "workspace_id": decision.WorkspaceID, "disposition": "accepted",
+		})
+	}
+	return 200, 0, nil
 }
 
 func insertLeak(ctx context.Context, clickHouse attribution.Client, effect pipeline.Effect) error {
@@ -200,64 +261,72 @@ func insertLeak(ctx context.Context, clickHouse attribution.Client, effect pipel
 
 func applyDecision(ctx context.Context, db *sql.DB, clickHouse attribution.Client, decision workflows.Approval) error {
 	status := "rejected"
-	disposition := "rejected"
 	if decision.Decision == "approve" {
 		status = "approved"
-		disposition = "accepted"
 	}
 	if decision.WorkspaceID != "" {
-		_, _ = db.ExecContext(ctx, `UPDATE approval_queue SET status = $2 WHERE workspace_id = $1 AND status = 'pending'`, decision.WorkspaceID, status)
-		eventID := decision.EventID
-		if eventID == "" {
-			eventID = "hitl"
-		}
-		_ = capi.NewPostgresLedger(db).Commit(ctx, capi.Event{
-			WorkspaceID: decision.WorkspaceID,
-			RegionID:    envOr("REGION_ID", decision.RegionID),
-			DatasetID:   envOr("META_DATASET_ID", "demo"),
-			EventID:     eventID,
-			Channel:     "whatsapp",
-			EventTime:   time.Now().UTC(),
-		}, disposition)
+		_ = withWorkspace(ctx, db, decision.WorkspaceID, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE approval_queue SET status = $2 WHERE workspace_id = $1 AND status = 'pending'`, decision.WorkspaceID, status)
+			return err
+		})
 	}
-	if decision.Decision == "approve" && clickHouse.BaseURL != "" {
-		status, emq := capiResult(ctx, decision.EventID, decision.WorkspaceID, 0)
-		query := fmt.Sprintf(`
-			INSERT INTO convero.live_dollar_traces
-			(region_id, workspace_id, event_date, trace_id, occurred_at, amount_minor, currency, source, http_status, emq)
-			VALUES (%s, %s, today(), generateUUIDv4(), now64(3), 0, 'USD', %s, %d, %f)`,
-			sqlQuote(envOr("REGION_ID", decision.RegionID)), sqlQuote(decision.WorkspaceID), sqlQuote(fmt.Sprintf("CAPI HTTP %d", status)), status, emq)
-		_ = clickHouse.Exec(ctx, query)
-	}
-	if os.Getenv("KAFKA_HTTP_URL") == "" {
+	if decision.Decision != "approve" {
 		return nil
 	}
-	return pipeline.Produce(ctx, os.Getenv("KAFKA_HTTP_URL"), "capi.dispatch.queue", envOr("META_DATASET_ID", "demo"), map[string]any{
-		"decision": decision.Decision, "event_id": decision.EventID, "workspace_id": decision.WorkspaceID,
-	})
+	statusCode, emq, err := dispatchApproved(ctx, decision)
+	if err != nil || clickHouse.BaseURL == "" {
+		return err
+	}
+	query := fmt.Sprintf(`
+		INSERT INTO convero.live_dollar_traces
+		(region_id, workspace_id, event_date, trace_id, occurred_at, amount_minor, currency, source, http_status, emq)
+		VALUES (%s, %s, today(), generateUUIDv4(), now64(3), 0, 'USD', %s, %d, %f)`,
+		sqlQuote(envOr("REGION_ID", decision.RegionID)), sqlQuote(decision.WorkspaceID), sqlQuote(fmt.Sprintf("CAPI HTTP %d", statusCode)), statusCode, emq)
+	return clickHouse.Exec(ctx, query)
+}
+
+func withWorkspace(ctx context.Context, db *sql.DB, workspace string, fn func(*sql.Tx) error) error {
+	if db == nil || workspace == "" {
+		return fmt.Errorf("workspace")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, "SELECT set_config('app.workspace_id', $1, true)", workspace); err != nil {
+		return err
+	}
+	if err = fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func queueItems(db *sql.DB) func(string) ([]surface.QueueItem, error) {
 	return func(workspaceID string) ([]surface.QueueItem, error) {
-		rows, err := db.QueryContext(context.Background(), `
-			SELECT workflow_id, confidence
-			FROM approval_queue
-			WHERE workspace_id = $1 AND status = 'pending'
-			ORDER BY created_at`, workspaceID)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = rows.Close() }()
 		var items []surface.QueueItem
-		for rows.Next() {
-			var item surface.QueueItem
-			if err = rows.Scan(&item.WorkflowID, &item.Confidence); err != nil {
-				return nil, err
+		err := withWorkspace(context.Background(), db, workspaceID, func(tx *sql.Tx) error {
+			rows, err := tx.QueryContext(context.Background(), `
+				SELECT workflow_id, confidence
+				FROM approval_queue
+				WHERE workspace_id = $1 AND status = 'pending'
+				ORDER BY created_at`, workspaceID)
+			if err != nil {
+				return err
 			}
-			item.ID = item.WorkflowID
-			items = append(items, item)
-		}
-		return items, rows.Err()
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var item surface.QueueItem
+				if err = rows.Scan(&item.WorkflowID, &item.Confidence); err != nil {
+					return err
+				}
+				item.ID = item.WorkflowID
+				items = append(items, item)
+			}
+			return rows.Err()
+		})
+		return items, err
 	}
 }
 

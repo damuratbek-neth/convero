@@ -26,6 +26,9 @@ func main() {
 	if message := prodguard.Block(); message != "" {
 		log.Fatal(message)
 	}
+	if message := prodguard.BlockAdapters(); message != "" {
+		log.Fatal(message)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

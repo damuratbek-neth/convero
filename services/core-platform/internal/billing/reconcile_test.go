@@ -79,6 +79,33 @@ func TestReconcileIsIdempotentAndMapsQuotas(t *testing.T) {
 	}
 }
 
+func TestUnknownTierAndUnsignedEventLeaveTheRowAlone(t *testing.T) {
+	store := NewMemory()
+	workspace := "44444444-4444-4444-4444-444444444444"
+	if _, err := Reconcile(context.Background(), store, eventJSON("evt-known", "subscription.created", "sub_keep", workspace, "12900", "active")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Reconcile(context.Background(), store, eventJSON("evt-odd", "subscription.created", "sub_odd", workspace, "123", "active")); err == nil {
+		t.Fatal("unknown tier created a row")
+	}
+	if _, ok, err := store.Load(context.Background(), "sub_odd"); err != nil || ok {
+		t.Fatalf("unknown tier row ok=%v err=%v", ok, err)
+	}
+	mux := http.NewServeMux()
+	Register(mux, store, "paddle-secret")
+	lower := eventJSON("evt-lower", "subscription.updated", "sub_keep", workspace, "4900", "active")
+	req := httptest.NewRequest(http.MethodPost, "/billing/paddle", strings.NewReader(string(lower)))
+	res := httptest.NewRecorder()
+	mux.ServeHTTP(res, req)
+	if res.Code != http.StatusUnauthorized {
+		t.Fatal(res.Code)
+	}
+	saved, ok, err := store.Load(context.Background(), "sub_keep")
+	if err != nil || !ok || saved.TierCents != 12900 {
+		t.Fatalf("tier changed %+v %v", saved, err)
+	}
+}
+
 func TestPaddleHTTPRejectsABadSignature(t *testing.T) {
 	mux := http.NewServeMux()
 	Register(mux, NewMemory(), "paddle-secret")

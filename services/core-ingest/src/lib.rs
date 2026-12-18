@@ -1,5 +1,6 @@
 //! Ingest webhooks. Verify the raw body, reserve a 48h key, then enqueue a Kafka record.
 
+pub mod directory;
 pub mod http;
 pub mod idempotency;
 pub mod ids;

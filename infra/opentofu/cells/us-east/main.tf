@@ -38,7 +38,8 @@ terraform {
 }
 
 module "cell" {
-  source    = "../../modules/cell"
-  cell_name = "us"
-  region_id = "us-east"
+  source          = "../../modules/cell"
+  cell_name       = "us"
+  region_id       = "us-east"
+  first_ten_offer = true
 }

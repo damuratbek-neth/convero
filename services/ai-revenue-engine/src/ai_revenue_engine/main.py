@@ -14,6 +14,7 @@ from typing import cast
 
 from fastapi import FastAPI
 
+from ai_revenue_engine.boot import production_block
 from ai_revenue_engine.cascade import WorkspaceState
 from ai_revenue_engine.contracts import Envelope
 from ai_revenue_engine.wire import route_payload
@@ -91,6 +92,9 @@ def consume_loop(stop: threading.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    blocked = production_block()
+    if blocked:
+        raise RuntimeError(blocked)
     stop = threading.Event()
     thread: threading.Thread | None = None
     if os.environ.get("KAFKA_HTTP_URL"):

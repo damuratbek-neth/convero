@@ -265,10 +265,9 @@ fn post_record(base: &str, envelope: &Envelope) -> Result<(), BrokerError> {
         .trim_start_matches("http://")
         .trim_end_matches('/');
     let (host, port) = rest.split_once(':').unwrap_or((rest, "8082"));
-    let payload = serde_json::from_slice::<serde_json::Value>(&envelope.payload)
-        .unwrap_or(serde_json::Value::String(
-            String::from_utf8_lossy(&envelope.payload).into_owned(),
-        ));
+    let payload = serde_json::from_slice::<serde_json::Value>(&envelope.payload).unwrap_or(
+        serde_json::Value::String(String::from_utf8_lossy(&envelope.payload).into_owned()),
+    );
     let body = serde_json::json!({
         "records": [{
             "key": envelope.key,

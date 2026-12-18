@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -96,10 +97,13 @@ func (g *GraphClient) call(ctx context.Context, path string) error {
 }
 
 func (g *GraphClient) Dispatch(ctx context.Context, datasetID string, payload []byte) (CAPIResult, error) {
-	if g.BaseURL == "" || !safeID(datasetID) {
+	if g == nil || g.BaseURL == "" || !safeID(datasetID) {
 		return CAPIResult{}, fmt.Errorf("graph")
 	}
-	endpoint := g.BaseURL + "/v27.0/" + url.PathEscape(datasetID) + "/events"
+	if liveGraphHost(g.BaseURL) && g.Token == "" {
+		return CAPIResult{}, fmt.Errorf("graph token")
+	}
+	endpoint := strings.TrimRight(g.BaseURL, "/") + "/v27.0/" + url.PathEscape(datasetID) + "/events"
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return CAPIResult{}, err
@@ -126,6 +130,15 @@ func (g *GraphClient) client() *http.Client {
 		return g.HTTP
 	}
 	return &http.Client{Timeout: 10 * time.Second}
+}
+
+func liveGraphHost(base string) bool {
+	parsed, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host == "graph.facebook.com" || strings.HasSuffix(host, ".facebook.com")
 }
 
 func safeID(value string) bool {

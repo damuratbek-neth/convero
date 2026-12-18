@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { redirect } from "next/navigation"
 import { workspace } from "../../lib/fixture"
+import { useFixture } from "../../lib/production"
 import { readSession } from "../../lib/session"
 
 export const dynamic = "force-dynamic"
@@ -8,7 +9,8 @@ export const dynamic = "force-dynamic"
 export default async function ProductLayout({ children }: { children: ReactNode }) {
   const session = await readSession()
   if (!session) redirect("/login")
-  const current = workspace(session.workspaceId)
+  const label = (id: string) => (useFixture() ? workspace(id)?.name ?? id : id)
+  const current = label(session.workspaceId)
   return (
     <main>
       <nav>
@@ -25,12 +27,12 @@ export default async function ProductLayout({ children }: { children: ReactNode 
         <label htmlFor="workspaceId">Workspace</label>
         <select id="workspaceId" name="workspaceId" defaultValue={session.workspaceId}>
           {session.membership.map((id) => (
-            <option key={id} value={id}>{workspace(id)?.name}</option>
+            <option key={id} value={id}>{label(id)}</option>
           ))}
         </select>
         <button type="submit">Switch workspace</button>
       </form>
-      <p data-testid="active-workspace">{current?.name}</p>
+      <p data-testid="active-workspace">{current}</p>
       {children}
     </main>
   )

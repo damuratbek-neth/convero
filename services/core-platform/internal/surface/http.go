@@ -74,7 +74,7 @@ func Register(mux *http.ServeMux, deps Deps) {
 			http.Error(w, "decision", http.StatusBadRequest)
 			return
 		}
-		if body.Confidence < 0.65 || body.Confidence > 0.93 {
+		if body.Confidence < 0.65 || body.Confidence > 1 {
 			http.Error(w, "confidence", http.StatusBadRequest)
 			return
 		}

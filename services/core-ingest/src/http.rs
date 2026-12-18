@@ -9,6 +9,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::directory::{self, PhoneBook};
 use crate::idempotency::{self, Claim, MemoryStore};
 use crate::ids;
 use crate::payments::{self, PaymentSecrets};
@@ -29,6 +30,7 @@ pub struct AppState {
     pub memory: Arc<Mutex<MemoryStore>>,
     pub valkey_url: Option<String>,
     pub google_wave2: bool,
+    pub phones: Arc<dyn PhoneBook>,
 }
 
 impl AppState {
@@ -51,6 +53,7 @@ impl AppState {
             google_wave2: std::env::var("GOOGLE_WAVE2_EMAIL")
                 .ok()
                 .is_none_or(|value| value != "false"),
+            phones: Arc::from(directory::from_env()),
         }
     }
 }
@@ -113,9 +116,6 @@ async fn meta_post(State(state): State<AppState>, headers: HeaderMap, body: Byte
     let Ok(payload) = serde_json::from_slice::<Value>(&body) else {
         return json_response(StatusCode::BAD_REQUEST, json!({"error": "json"}));
     };
-    let Some(workspace) = workspace_of(&headers) else {
-        return json_response(StatusCode::BAD_REQUEST, json!({"error": "workspace"}));
-    };
     let event = ids::parse_messaging(&payload);
     if !event.instagram
         && !event.sender_id.is_empty()
@@ -128,6 +128,26 @@ async fn meta_post(State(state): State<AppState>, headers: HeaderMap, body: Byte
     };
     let Ok(record_key) = ids::record_key(&event) else {
         return json_response(StatusCode::BAD_REQUEST, json!({"error": "phone_number_id"}));
+    };
+    let lookup = event
+        .phone_number_id
+        .clone()
+        .filter(|phone| !phone.is_empty())
+        .unwrap_or_else(|| event.recipient_id.clone());
+    if lookup.is_empty() {
+        return json_response(StatusCode::BAD_REQUEST, json!({"error": "phone_number_id"}));
+    }
+    let workspace = match state.phones.workspace_for_phone(&lookup) {
+        Ok(Some(workspace)) => workspace,
+        Ok(None) => {
+            return json_response(StatusCode::NOT_FOUND, json!({"error": "phone_number_id"}));
+        }
+        Err(_) => {
+            return json_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"error": "directory"}),
+            );
+        }
     };
     accept(
         &state,
@@ -271,13 +291,10 @@ async fn accept(
     }
     match promote_key(state, &full).await {
         Ok(true) => json_response(StatusCode::OK, json!({"accepted": true})),
-        _ => {
-            let _ = abort_key(state, &full).await;
-            json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({"error": "idempotency"}),
-            )
-        }
+        Ok(false) | Err(()) => json_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"error": "idempotency"}),
+        ),
     }
 }
 
@@ -411,6 +428,7 @@ impl Broker for FailBroker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::directory::MapBook;
     use crate::publish::SharedLog;
     use axum::body::Body;
     use axum::http::Request;
@@ -440,7 +458,15 @@ mod tests {
             memory: Arc::new(Mutex::new(MemoryStore::default())),
             valkey_url: None,
             google_wave2: true,
+            phones: Arc::new(demo_book()),
         }
+    }
+
+    fn demo_book() -> MapBook {
+        let mut book = MapBook::new();
+        book.insert("15550001111", WORKSPACE);
+        book.insert("recipient", WORKSPACE);
+        book
     }
 
     fn sign(body: &[u8]) -> String {
@@ -673,5 +699,77 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(value["duplicate"], true);
         assert!(log.records().is_empty());
+    }
+
+    #[tokio::test]
+    async fn unknown_phone_publishes_nothing() {
+        let log = SharedLog::default();
+        let body = whatsapp("wamid.unknown");
+        let mut raw: Value = serde_json::from_slice(&body).unwrap();
+        raw["entry"][0]["changes"][0]["value"]["metadata"]["phone_number_id"] =
+            json!("19990001111");
+        let body = serde_json::to_vec(&raw).unwrap();
+        let request = Request::builder()
+            .method("POST")
+            .uri("/webhooks/meta")
+            .header("x-hub-signature-256", sign(&body))
+            .header("x-workspace-id", WORKSPACE)
+            .body(Body::from(body))
+            .unwrap();
+        let (status, _) = send(state(log.clone()), request).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(log.records().is_empty());
+    }
+
+    #[tokio::test]
+    async fn workspace_comes_from_the_phone_directory() {
+        let log = SharedLog::default();
+        let body = whatsapp("wamid.phone");
+        let request = Request::builder()
+            .method("POST")
+            .uri("/webhooks/meta")
+            .header("x-hub-signature-256", sign(&body))
+            .header("x-workspace-id", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+            .header("traceparent", TRACE)
+            .body(Body::from(body))
+            .unwrap();
+        let (status, _) = send(state(log.clone()), request).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(log.records()[0].workspace_id, WORKSPACE);
+    }
+
+    #[tokio::test]
+    async fn promote_failure_after_ack_does_not_republish() {
+        let memory = Arc::new(Mutex::new(MemoryStore::failing_promote()));
+        let log = SharedLog::default();
+        let body = whatsapp("wamid.promote");
+        let posted = || {
+            Request::builder()
+                .method("POST")
+                .uri("/webhooks/meta")
+                .header("x-hub-signature-256", sign(&body))
+                .header("x-workspace-id", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+                .body(Body::from(body.clone()))
+                .unwrap()
+        };
+        let first = AppState {
+            broker: Arc::new(log.clone()),
+            memory: memory.clone(),
+            ..state(SharedLog::default())
+        };
+        let (status, value) = send(first, posted()).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(value["error"], "idempotency");
+        assert_eq!(log.records().len(), 1);
+        let second_log = SharedLog::default();
+        let second = AppState {
+            broker: Arc::new(second_log.clone()),
+            memory,
+            ..state(SharedLog::default())
+        };
+        let (status, value) = send(second, posted()).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(value["error"], "pending");
+        assert!(second_log.records().is_empty());
     }
 }

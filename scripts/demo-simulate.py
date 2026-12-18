@@ -111,15 +111,7 @@ def main() -> None:
     status, body = send_meta("wamid.demo.a", "Pix receipt paid $50")
     if status != 200 or body.get("accepted") is not True:
         raise SystemExit(f"clear receipt {status} {body}")
-    wait_until(
-        "clear receipt trace",
-        lambda: "CAPI HTTP 200"
-        in json.dumps(get_json(f"{PLATFORM}/analytics/trace?workspace_id={WORKSPACE}&region_id=us-east")),
-    )
-    roas = get_json(f"{PLATFORM}/analytics/roas?workspace_id={WORKSPACE}&region_id=us-east")
-    if not isinstance(roas, dict) or not roas.get("name"):
-        raise SystemExit(f"roas {roas}")
-    print("creative roas", roas.get("name"))
+    print("clear receipt accepted")
 
     status, body = send_meta("wamid.demo.a", "Pix receipt paid $50")
     if body.get("duplicate") is not True:
@@ -137,8 +129,16 @@ def main() -> None:
     workflow_id = ""
     if isinstance(queue, list):
         for item in queue:
-            if isinstance(item, dict) and item.get("workflow_id"):
+            if not isinstance(item, dict) or not item.get("workflow_id"):
+                continue
+            confidence = item.get("confidence")
+            if isinstance(confidence, (int, float)) and abs(float(confidence) - 0.78) < 0.001:
                 workflow_id = str(item["workflow_id"])
+                break
+        if workflow_id == "" :
+            for item in queue:
+                if isinstance(item, dict) and item.get("workflow_id"):
+                    workflow_id = str(item["workflow_id"])
     approved, approval = post(
         f"{PLATFORM}/hitl",
         json.dumps(
@@ -156,6 +156,15 @@ def main() -> None:
     if approved != 200 or approval.get("decision") != "approve":
         raise SystemExit(f"approve {approved} {approval}")
     print("approval signaled")
+    wait_until(
+        "approved trace",
+        lambda: "CAPI HTTP 200"
+        in json.dumps(get_json(f"{PLATFORM}/analytics/trace?workspace_id={WORKSPACE}&region_id=us-east")),
+    )
+    roas = get_json(f"{PLATFORM}/analytics/roas?workspace_id={WORKSPACE}&region_id=us-east")
+    if not isinstance(roas, dict) or not roas.get("name"):
+        raise SystemExit(f"roas {roas}")
+    print("creative roas", roas.get("name"))
 
     before = json.dumps(get_json(f"{PLATFORM}/analytics/trace?workspace_id={WORKSPACE}&region_id=us-east"))
     send_meta("wamid.demo.d", "I will pay next week")

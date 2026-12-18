@@ -1,9 +1,10 @@
 import { env } from "../../../../lib/env"
+import { mockLoginAllowed } from "../../../../lib/invites"
 import { isProductionLock } from "../../../../lib/production"
 import { encodeSession, mockSession, requestIsSecure, sessionCookieHeader } from "../../../../lib/session"
 
 export async function POST(request: Request) {
-  if (isProductionLock() || env("AUTH_PROVIDER") !== "mock") {
+  if (!mockLoginAllowed(isProductionLock(), env("AUTH_PROVIDER"))) {
     return Response.json({ error: "mock provider is off" }, { status: 403 })
   }
   const form = await request.formData()

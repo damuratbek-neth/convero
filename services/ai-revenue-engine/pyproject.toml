@@ -5,6 +5,7 @@ description = "CONVERO revenue cascade. Deterministic fakes only. No live model 
 requires-python = ">=3.12"
 license = "Apache-2.0"
 dependencies = [
+  "cryptography==41.0.7",
   "fastapi==0.168.1",
   "uvicorn==0.58.0",
 ]

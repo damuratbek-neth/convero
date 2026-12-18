@@ -86,6 +86,7 @@ type Engine struct {
 	Jitter      func() float64
 	MaxAttempts int
 	limiter     *Limiter
+	gate        RateGate
 	ledger      LedgerStore
 	snaps       *Snapshots
 }
@@ -145,8 +146,10 @@ func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
 	}
 	name := event.EventName
 	now := e.Now()
-	if _, ok, err := e.ledger.Get(ctx, event); err != nil {
+	if disposition, ok, err := e.ledger.Get(ctx, event); err != nil {
 		return Result{}, err
+	} else if ok && disposition == "reserved" {
+		return Result{Disposition: "reserved", EventName: name, Topic: TopicQueue, Key: event.DatasetID, Hashed: hashed, Custom: custom, Snapshot: snapshot, Attempts: 0, EventTime: event.EventTime}, nil
 	} else if ok {
 		return Result{Disposition: "duplicate", EventName: name, Topic: TopicQueue, Key: event.DatasetID, Hashed: hashed, Custom: custom, Snapshot: snapshot, Attempts: 0}, nil
 	}
@@ -166,8 +169,18 @@ func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
 			EventTime:   event.EventTime,
 		}, nil
 	}
-	if !e.limiter.Allow(event.PhoneNumberID, now) {
+	allowed, err := e.allow(ctx, event.PhoneNumberID, now)
+	if err != nil {
+		return Result{}, err
+	}
+	if !allowed {
 		return Result{Disposition: "rate_limited", EventName: name, Topic: TopicQueue, Key: event.DatasetID}, nil
+	}
+	if err := e.ledger.Reserve(ctx, event); err != nil {
+		if errors.Is(err, ErrExists) {
+			return Result{Disposition: "duplicate", EventName: name, Topic: TopicQueue, Key: event.DatasetID, Hashed: hashed, Custom: custom, Snapshot: snapshot}, nil
+		}
+		return Result{}, err
 	}
 	event.EventName = name
 	var last error
@@ -176,7 +189,7 @@ func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
 		attempts++
 		last = e.Sender.Send(ctx, event)
 		if last == nil {
-			if err := e.ledger.Commit(ctx, event, "accepted"); err != nil {
+			if err := e.ledger.Finish(ctx, event, "accepted"); err != nil {
 				return Result{}, err
 			}
 			return Result{
@@ -194,6 +207,9 @@ func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
 			e.Sleep(Backoff(attempts-1, e.Jitter()))
 		}
 	}
+	if err := e.ledger.Finish(ctx, event, "dlq"); err != nil {
+		return Result{}, err
+	}
 	return Result{
 		Disposition: "dlq",
 		EventName:   name,
@@ -204,6 +220,25 @@ func (e *Engine) Dispatch(ctx context.Context, event Event) (Result, error) {
 		Snapshot:    snapshot,
 		Attempts:    attempts,
 	}, last
+}
+
+func (e *Engine) allow(ctx context.Context, phone string, now time.Time) (bool, error) {
+	if e.gate != nil {
+		return e.gate.Allow(ctx, phone, now)
+	}
+	if e.limiter == nil {
+		e.limiter = NewLimiter(MessagesPerSec)
+	}
+	return e.limiter.Allow(phone, now), nil
+}
+
+func (e *Engine) UseRateGate(gate RateGate) {
+	e.gate = gate
+}
+
+// HoldAutoDispatch keeps level 0 and level 3 with a person until ten paying accounts.
+func HoldAutoDispatch(paying int) bool {
+	return paying < 10
 }
 
 func StatusAdsOK(pageID, waba, phHash, externalID string) error {
@@ -321,12 +356,24 @@ func (l *Limiter) Allow(phone string, now time.Time) bool {
 	return true
 }
 
+// ErrExists is a ledger primary key that is already reserved or finished.
+var ErrExists = errors.New("ledger row exists")
+
+// RateGate is the cell-wide 20 messages per second counter.
+// Production uses Valkey so a second platform replica shares the count.
+type RateGate interface {
+	Allow(ctx context.Context, phone string, now time.Time) (bool, error)
+}
+
 // LedgerStore is capi_idempotency_ledger. The key is
 // (workspace_id, channel, dataset_id, event_id).
 // MemoryLedger is a test double. Production startup uses PostgresLedger.
+// Reserve is written before the Graph call. Finish moves reserved to a terminal disposition.
 type LedgerStore interface {
 	Get(ctx context.Context, event Event) (disposition string, ok bool, err error)
 	Commit(ctx context.Context, event Event, disposition string) error
+	Reserve(ctx context.Context, event Event) error
+	Finish(ctx context.Context, event Event, disposition string) error
 }
 
 type MemoryLedger struct {
@@ -352,6 +399,34 @@ func (l *MemoryLedger) Commit(_ context.Context, event Event, disposition string
 	}
 	l.rows[key] = disposition
 	return nil
+}
+
+func (l *MemoryLedger) Reserve(_ context.Context, event Event) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := ledgerKey(event)
+	if _, ok := l.rows[key]; ok {
+		return ErrExists
+	}
+	l.rows[key] = "reserved"
+	return nil
+}
+
+func (l *MemoryLedger) Finish(_ context.Context, event Event, disposition string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := ledgerKey(event)
+	if l.rows[key] != "reserved" {
+		return ErrExists
+	}
+	l.rows[key] = disposition
+	return nil
+}
+
+func (l *MemoryLedger) Put(event Event, disposition string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rows[ledgerKey(event)] = disposition
 }
 
 type Snapshots struct {

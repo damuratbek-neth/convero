@@ -29,12 +29,24 @@ type DeletionStore interface {
 	Status(ctx context.Context, workspaceID, code string) (string, bool, error)
 }
 
+type CellMatch struct {
+	WorkspaceID string
+	RegionID    string
+}
+
+// CellDirectory maps a Meta user to every workspace in this cell and shreds those DEKs.
+type CellDirectory interface {
+	Matches(ctx context.Context, userID, region string) ([]CellMatch, error)
+	Shred(ctx context.Context, workspaceID string) error
+}
+
 type DeletionHandler struct {
 	secret    []byte
 	domain    string
 	region    string
 	workspace string
 	store     DeletionStore
+	dir       CellDirectory
 }
 
 func NewDeletionHandler(secret []byte, domain, region, workspace string, store DeletionStore) *DeletionHandler {
@@ -47,6 +59,11 @@ func NewDeletionHandler(secret []byte, domain, region, workspace string, store D
 	}
 }
 
+func (h *DeletionHandler) WithDirectory(dir CellDirectory) *DeletionHandler {
+	h.dir = dir
+	return h
+}
+
 func (h *DeletionHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /compliance/meta/data-deletion", h.post)
 	mux.HandleFunc("GET /compliance/meta/data-deletion", h.get)
@@ -54,7 +71,7 @@ func (h *DeletionHandler) Register(mux *http.ServeMux) {
 }
 
 func (h *DeletionHandler) post(w http.ResponseWriter, r *http.Request) {
-	if len(h.secret) == 0 || h.store == nil || h.workspace == "" || h.region == "" {
+	if len(h.secret) == 0 || h.store == nil || h.region == "" || (h.workspace == "" && h.dir == nil) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "secret"})
 		return
 	}
@@ -73,6 +90,22 @@ func (h *DeletionHandler) post(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "user_id"})
 		return
 	}
+	matches := []CellMatch{{WorkspaceID: h.workspace, RegionID: h.region}}
+	if h.dir != nil {
+		found, err := h.dir.Matches(r.Context(), userID, h.region)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store"})
+			return
+		}
+		if len(found) == 0 {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "workspace"})
+			return
+		}
+		matches = found
+	} else if h.workspace == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "secret"})
+		return
+	}
 	code, err := newConfirmationCode()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "code"})
@@ -83,18 +116,26 @@ func (h *DeletionHandler) post(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "domain"})
 		return
 	}
-	row := DeletionRecord{
-		ConfirmationCode: code,
-		RegionID:         h.region,
-		WorkspaceID:      h.workspace,
-		UserID:           userID,
-		Status:           "queued",
-		ShredDEK:         true,
-		PurgeVault:       true,
-	}
-	if err := h.store.Save(r.Context(), row); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store"})
-		return
+	for _, match := range matches {
+		row := DeletionRecord{
+			ConfirmationCode: code,
+			RegionID:         match.RegionID,
+			WorkspaceID:      match.WorkspaceID,
+			UserID:           userID,
+			Status:           "queued",
+			ShredDEK:         true,
+			PurgeVault:       true,
+		}
+		if err := h.store.Save(r.Context(), row); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store"})
+			return
+		}
+		if h.dir != nil {
+			if err := h.dir.Shred(r.Context(), match.WorkspaceID); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "store"})
+				return
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"url": statusURL, "confirmation_code": code})
 }
@@ -147,7 +188,7 @@ func ParseSignedRequest(secret []byte, signed string) (map[string]any, error) {
 }
 
 func deletionStatusURL(domain, code string) (string, error) {
-	if domain == "" || strings.ContainsAny(domain, "/ \t") || strings.Contains(domain, "://") {
+	if domain == "" || strings.ContainsAny(domain, "/ \t") || strings.Contains(domain, "://") || strings.Contains(domain, "\\") {
 		return "", errors.New("domain")
 	}
 	return "https://" + domain + "/compliance/meta/data-deletion/status?code=" + url.QueryEscape(code), nil

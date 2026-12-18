@@ -29,7 +29,22 @@ func TestProductionBlock(t *testing.T) {
 	}
 	t.Setenv("CONVERO_FIXTURES", "1")
 	got = Block()
-	if got == "" || strings.Contains(got, "missing") || !strings.Contains(got, "disabled in production") {
+	if got != "fixture X-Ray, fixture MCP, and sandbox billing are disabled in production" {
 		t.Fatal(got)
+	}
+	t.Setenv("CONVERO_FIXTURES", "")
+	t.Setenv("AI_PROVIDER_MODE", "mock")
+	t.Setenv("VALKEY_URL", "redis://valkey:6379")
+	t.Setenv("META_GRAPH_BASE_URL", "https://graph.facebook.com")
+	if Block() != "" {
+		t.Fatal(Block())
+	}
+	if BlockAdapters() == "" || !strings.Contains(BlockAdapters(), "mock graph and mock models are disabled in production") {
+		t.Fatal(BlockAdapters())
+	}
+	t.Setenv("AI_PROVIDER_MODE", "live")
+	t.Setenv("META_GRAPH_BASE_URL", "http://mock-external:8090")
+	if BlockAdapters() == "" {
+		t.Fatal("mock graph was accepted")
 	}
 }

@@ -34,15 +34,16 @@ def http_call(url: str, body: bytes | None) -> bytes:
 
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
-    text = (root / "db/clickhouse/migrations/0001_analytics_schema.sql").read_text()
     user = os.environ["CH_USER"]
     password = os.environ["CH_PASSWORD"]
     base = os.environ["CH_URL"].rstrip("/")
     host = base.split("://", 1)[1]
     auth = urllib.parse.quote(user) + ":" + urllib.parse.quote(password)
     endpoint = "http://" + auth + "@" + host + "/"
-    for stmt in statements(text):
-        http_call(endpoint, stmt.encode())
+    for name in ("0001_analytics_schema.sql", "0002_trace_status.sql"):
+        text = (root / "db/clickhouse/migrations" / name).read_text()
+        for stmt in statements(text):
+            http_call(endpoint, stmt.encode())
     query = urllib.parse.urlencode(
         {
             "query": "SELECT count() FROM system.tables WHERE database = 'convero'",
@@ -51,7 +52,19 @@ def main() -> None:
     count = int(http_call(endpoint + "?" + query, None).strip())
     if count < 5:
         raise SystemExit(f"clickhouse tables {count}")
-    print(f"clickhouse tables {count}")
+    columns = urllib.parse.urlencode(
+        {
+            "query": (
+                "SELECT count() FROM system.columns "
+                "WHERE database = 'convero' AND table = 'live_dollar_traces' "
+                "AND name IN ('http_status', 'emq')"
+            ),
+        }
+    )
+    found = int(http_call(endpoint + "?" + columns, None).strip())
+    if found != 2:
+        raise SystemExit(f"live_dollar_traces columns {found}")
+    print(f"clickhouse tables {count} trace columns {found}")
 
 
 if __name__ == "__main__":
