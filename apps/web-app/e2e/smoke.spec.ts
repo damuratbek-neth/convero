@@ -92,11 +92,11 @@ test("workspace switcher isolates the other workspace", async ({ page }) => {
   await expect(page.getByTestId("creative")).not.toHaveText("Spring")
 })
 
-test("mocked Paddle checkout updates the quota", async ({ page }) => {
+test("mocked Paddle checkout does not write the quota", async ({ page }) => {
   await signIn(page)
   await page.goto("/app/checkout")
   await page.getByRole("button", { name: "Card" }).click()
-  await expect(page.getByTestId("checkout-result")).toContainText("1 workspace and 2000 attributed conversations")
+  await expect(page.getByTestId("checkout-result")).toContainText("A signed Paddle webhook is what writes the subscription.")
   await page.getByRole("button", { name: "Apple Pay Express" }).click()
   await expect(page.getByTestId("checkout-result")).toContainText("Apple Pay Express")
   await page.getByRole("button", { name: "Google Pay Express" }).click()

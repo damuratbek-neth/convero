@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -84,7 +84,7 @@ jobs:
       - name: ruff and mypy
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ruff==0.17.7 mypy==2.5.0 fastapi==0.168.1 uvicorn==0.58.0 pytest==8.4.2
+          python -m pip install ruff==0.17.7 mypy==2.5.0 cryptography==41.0.7 fastapi==0.168.1 uvicorn==0.58.0 pytest==8.4.2
           ruff check services/ai-revenue-engine contracts/validators evals/golden_harness scripts
           (cd services/ai-revenue-engine && mypy --strict src)
           PYTHONPATH=services/ai-revenue-engine/src:evals/golden_harness python -m pytest services/ai-revenue-engine/tests evals/golden_harness -q
@@ -118,7 +118,7 @@ jobs:
           bandit -r services/ai-revenue-engine contracts/validators scripts evals/golden_harness -q
 
   data-plane:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:18.7

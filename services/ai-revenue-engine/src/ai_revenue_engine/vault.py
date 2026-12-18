@@ -31,7 +31,7 @@ class MemoryObjects:
         self.objects: dict[str, bytes] = {}
 
     def put(self, key: str, body: bytes) -> None:
-        if not (key.startswith("us-east/") or key.startswith("eu-central/") or key.startswith("me-central/")):
+        if not key.startswith(("us-east/", "eu-central/", "me-central/")):
             raise ValueError("prefix")
         self.objects[key] = body
 
