@@ -6,15 +6,17 @@ import { readSession } from "../../../lib/session"
 
 export default async function QueuePage() {
   const session = await readSession()
-  const items = useFixture() || !session
+  const items = useFixture()
     ? QUEUE
-    : (await platformJSON<{ id: string; workflow_id: string; confidence: number }[]>(
-        `/queue?workspace_id=${session.workspaceId}`,
-      ))?.map((item) => ({ id: item.id, confidence: item.confidence, workflowId: item.workflow_id })) ?? []
+    : session
+      ? (await platformJSON<{ id: string; workflow_id: string; confidence: number }[]>(
+          `/queue?workspace_id=${session.workspaceId}`,
+        ))?.map((item) => ({ id: item.id, confidence: item.confidence, workflowId: item.workflow_id })) ?? []
+      : []
   return (
     <section>
       <h1>Confirmation queue</h1>
-      <p>Items in the 0.65 to 0.93 confidence band wait for one click.</p>
+      <p>A person confirms each event until ten paying accounts, including a clear purchase.</p>
       <ConfirmationQueue items={items} />
     </section>
   )

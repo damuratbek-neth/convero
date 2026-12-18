@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { gzipSync } from "node:zlib"
 import { fallbackMatch, fbcValue, injectRef, parseClicks, refCookie, refToken, sessionCookie, type Fingerprint } from "../src/capture.ts"
+import { createHash } from "node:crypto"
 import { handleRequest } from "../src/index.ts"
-import { MemoryPublisher } from "../src/publisher.ts"
+import { KafkaHTTPPublisher, MemoryPublisher, RejectingPublisher } from "../src/publisher.ts"
 import { TAG_JS } from "../src/tag.ts"
 
 const cases = JSON.parse(
@@ -129,4 +130,59 @@ test("worker Set-Cookie is HttpOnly and _fbc is fb.1.epoch.fbclid", async () => 
   assert.match(collectCookies.find((cookie) => cookie.startsWith("_fbc=")) ?? "", /_fbc=fb\.1\.50\.IwAR/)
   assert.equal(publisher.events[0]?.clicks._fbc, "fb.1.50.IwAR")
   assert.equal(publisher.events[0]?.clicks.fbclid, "IwAR")
+})
+
+test("collect keeps click fields raw and refuses a stopped broker", async () => {
+  const publisher = new MemoryPublisher()
+  const response = await handleRequest(
+    new Request("https://t.brand.com/collect", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: "_fbp=fbp.raw; _fbc=fbc.raw",
+        "cf-connecting-ip": "203.0.113.10",
+        "user-agent": "Agent/1",
+      },
+      body: JSON.stringify({ fbclid: "IwAR" }),
+    }),
+    "us-east",
+    publisher,
+    50,
+  )
+  assert.equal(response.status, 200)
+  const event = publisher.events[0]
+  const encoded = JSON.stringify(event)
+  for (const raw of ["fbp.raw", "fb.1.50.IwAR", "203.0.113.10", "Agent/1"]) {
+    assert.equal(encoded.includes(raw), true)
+    const digest = createHash("sha256").update(raw).digest("hex")
+    assert.equal(encoded.includes(digest), false)
+  }
+  const stopped = await handleRequest(
+    new Request("https://t.brand.com/collect", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ fbclid: "again" }),
+    }),
+    "us-east",
+    new RejectingPublisher(),
+    50,
+  )
+  assert.equal(stopped.status, 503)
+  assert.equal(stopped.headers.get("set-cookie"), null)
+  const calls: string[] = []
+  const kafka = new KafkaHTTPPublisher("http://redpanda:8082", (async (url: string | URL | Request) => {
+    calls.push(String(url))
+    return new Response("ok", { status: calls.length === 1 ? 200 : 500 })
+  }) as typeof fetch)
+  const collectOnce = () =>
+    new Request("https://t.brand.com/collect", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: "_fbp=fbp.raw" },
+      body: JSON.stringify({ fbclid: "once" }),
+    })
+  const first = await handleRequest(collectOnce(), "us-east", kafka, 50)
+  const second = await handleRequest(collectOnce(), "us-east", kafka, 50)
+  assert.equal(first.status, 200)
+  assert.equal(second.status, 200)
+  assert.equal(calls.length, 1)
 })

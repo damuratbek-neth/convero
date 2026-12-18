@@ -36,6 +36,12 @@ license-check:
 data-plane-check:
 	scripts/data-plane-check.sh
 
+cell-plane-check:
+	scripts/cell-plane-check.sh
+
+cell-offer-check:
+	python3 scripts/cell-offer-check.py
+
 demo-up:
 	docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
 

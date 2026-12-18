@@ -2,11 +2,21 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-PSQL="psql -v ON_ERROR_STOP=1 -h ${PGHOST:-127.0.0.1} -p ${PGPORT:-5432} -U ${PGUSER:-postgres} -d ${PGDATABASE:-convero}"
+ADMIN="psql -v ON_ERROR_STOP=1 -h ${PGHOST:-127.0.0.1} -p ${PGPORT:-5432} -U ${PGUSER:-postgres} -d postgres"
+CHECK_DB="${PGCHECK_DATABASE:-convero_plane_check}"
+PSQL="psql -v ON_ERROR_STOP=1 -h ${PGHOST:-127.0.0.1} -p ${PGPORT:-5432} -U ${PGUSER:-postgres} -d ${CHECK_DB}"
+
+$ADMIN -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${CHECK_DB}' AND pid <> pg_backend_pid();" >/dev/null || true
+$ADMIN -c "DROP DATABASE IF EXISTS ${CHECK_DB};"
+$ADMIN -c "CREATE DATABASE ${CHECK_DB};"
 
 $PSQL -f db/postgres/migrations/0001_init_schema.sql
 $PSQL -f db/postgres/migrations/0002_capi_dropped_stale.sql
 $PSQL -f db/postgres/migrations/0003_product_surface.sql
+$PSQL -f db/postgres/migrations/0004_approval_queue.sql
+$PSQL -f db/postgres/migrations/0005_capi_reserve.sql
+$PSQL -f db/postgres/migrations/0006_seats_and_operator.sql
+$PSQL -f db/postgres/migrations/0007_membership_lookup.sql
 $PSQL <<'SQL'
 DO $$
 BEGIN
@@ -25,7 +35,7 @@ SQL
 
 PGPASSWORD=local-dev-only psql -v ON_ERROR_STOP=1 \
   -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" \
-  -U rls_login -d "${PGDATABASE:-convero}" <<'SQL'
+  -U rls_login -d "${CHECK_DB}" <<'SQL'
 DO $$
 DECLARE
   is_super boolean;
@@ -98,10 +108,37 @@ END
 $$;
 
 SELECT set_config('app.workspace_id', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', false);
+INSERT INTO capi_idempotency_ledger (
+  workspace_id, region_id, dataset_id, event_id, channel, disposition, event_time
+) VALUES (
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'us-east', 'ds', 'old-buy', 'messaging', 'dropped_stale', '2020-01-01T00:00:00Z'
+);
+
+INSERT INTO workspace_members (workspace_id, region_id, subject, email, seat)
+VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'us-east', 'owner-a', 'a@example.com', 'owner');
+
+DO $$
+BEGIN
+  DELETE FROM workspace_members
+   WHERE workspace_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' AND subject = 'owner-a';
+  RAISE EXCEPTION 'last owner delete was accepted';
+EXCEPTION
+  WHEN OTHERS THEN
+    IF SQLERRM LIKE '%was accepted%' THEN
+      RAISE;
+    END IF;
+    IF SQLERRM NOT LIKE '%last owner cannot be removed%' THEN
+      RAISE EXCEPTION 'unexpected owner error: %', SQLERRM;
+    END IF;
+END
+$$;
+
+SELECT set_config('app.workspace_id', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', false);
 DO $$
 DECLARE
   seen integer;
 BEGIN
+  PERFORM set_config('app.workspace_id', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', true);
   SELECT count(*) INTO seen FROM identity_graph WHERE gclid = 'gclid-a';
   IF seen <> 1 THEN
     RAISE EXCEPTION 'workspace A lost its row (%);', seen;
@@ -118,6 +155,10 @@ $PSQL <<'SQL'
 REVOKE convero_app FROM rls_login;
 DROP ROLE rls_login;
 SQL
+$PSQL -f db/postgres/migrations/0007_membership_lookup.down.sql
+$PSQL -f db/postgres/migrations/0006_seats_and_operator.down.sql
+$PSQL -f db/postgres/migrations/0005_capi_reserve.down.sql
+$PSQL -f db/postgres/migrations/0004_approval_queue.down.sql
 $PSQL -f db/postgres/migrations/0003_product_surface.down.sql
 $PSQL -f db/postgres/migrations/0002_capi_dropped_stale.down.sql
 $PSQL -f db/postgres/migrations/0001_init_schema.down.sql
@@ -130,8 +171,32 @@ BEGIN
 END
 $$;
 SQL
+$ADMIN -c "DROP DATABASE IF EXISTS ${CHECK_DB};"
 
+if [ "${CELL_PLANE:-0}" = "1" ] && [ "${SKIP_CLICKHOUSE:-0}" = "1" ]; then
+  echo "SKIP_CLICKHOUSE is not allowed on the cell path" >&2
+  exit 1
+fi
 if [ "${SKIP_CLICKHOUSE:-0}" != "1" ]; then
+  python3 - <<'PY'
+import os
+import time
+import urllib.request
+
+url = os.environ["CH_URL"].rstrip("/") + "/ping"
+last = "no response"
+for _ in range(60):
+    try:
+        with urllib.request.urlopen(url, timeout=2) as response:
+            if b"Ok" in response.read():
+                print("clickhouse ping ok")
+                break
+    except Exception as exc:
+        last = exc
+    time.sleep(2)
+else:
+    raise SystemExit(f"clickhouse ping failed: {last}")
+PY
   python3 scripts/clickhouse_apply.py
 fi
 

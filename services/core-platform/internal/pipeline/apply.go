@@ -54,10 +54,18 @@ func Apply(topic string, payload []byte, now time.Time) (Effect, error) {
 	if err := json.Unmarshal(payload, &body); err != nil {
 		return Effect{}, err
 	}
+	wrapperWorkspace := stringField(body, "workspace_id")
+	wrapperRegion := stringField(body, "region_id")
 	if nested, ok := body["payload"].(map[string]any); ok {
 		body = nested
 	}
 	effect := Effect{Body: payload, WorkspaceID: stringField(body, "workspace_id"), RegionID: stringField(body, "region_id")}
+	if effect.WorkspaceID == "" {
+		effect.WorkspaceID = wrapperWorkspace
+	}
+	if effect.RegionID == "" {
+		effect.RegionID = wrapperRegion
+	}
 	if topic == "revenue.signals.detected" && stringField(body, "event_type") != "" {
 		raw, err := json.Marshal(body)
 		if err != nil {

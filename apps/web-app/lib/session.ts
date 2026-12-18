@@ -1,40 +1,17 @@
 import { cookies } from "next/headers"
-import { NORTH, SOUTH, workspace } from "./fixture"
+import { NORTH, SOUTH } from "./fixture"
 import { isProductionLock } from "./production"
-import { requestIsSecure } from "./request-secure"
+import { parseSession, type Session } from "./session-cookie"
 
-export { requestIsSecure }
-
-export type Session = {
-  subject: string
-  workspaceId: string
-  regionId: "us-east" | "eu-central" | "me-central"
-  membership: string[]
-  passkeyReady: boolean
-  provider: "mock" | "oidc"
-}
-
-export function encodeSession(session: Session): string {
-  return Buffer.from(JSON.stringify(session), "utf8").toString("base64url")
-}
-
-export function sessionCookieHeader(value: string, secure: boolean): string {
-  return `cv_session=${value}; HttpOnly; Path=/; SameSite=Lax; Max-Age=28800${secure ? "; Secure" : ""}`
-}
+export { requestIsSecure } from "./request-secure"
+export { encodeSession, parseSession, sessionCookieHeader } from "./session-cookie"
+export type { Session } from "./session-cookie"
 
 export async function readSession(): Promise<Session | null> {
   const jar = await cookies()
   const raw = jar.get("cv_session")?.value
   if (!raw) return null
-  try {
-    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as Session
-    if (!parsed.membership?.includes(parsed.workspaceId)) return null
-    if (!workspace(parsed.workspaceId)) return null
-    if (parsed.provider !== "mock" && parsed.provider !== "oidc") return null
-    return parsed
-  } catch {
-    return null
-  }
+  return parseSession(raw, isProductionLock())
 }
 
 export function mockSession(passkey: boolean): Session {

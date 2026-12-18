@@ -15,7 +15,12 @@ export default function LoginPage() {
           <button type="submit" name="passkey" value="1">Use a passkey</button>
         </form>
       ) : (
-        <p>The mock provider is off. Set OIDC_ISSUER before a live sign-in.</p>
+        <>
+          <form action="/api/auth/oidc" method="post">
+            <button type="submit">Continue with OIDC</button>
+          </form>
+          <p>An invitation is required. This form does not set a session.</p>
+        </>
       )}
     </main>
   )

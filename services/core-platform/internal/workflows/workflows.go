@@ -231,7 +231,7 @@ func humanApproval(ctx workflow.Context) error {
 	if decision.Decision != "approve" && decision.Decision != "reject" {
 		return errors.New("decision")
 	}
-	if decision.Confidence < 0.65 || decision.Confidence > 0.93 {
+	if decision.Confidence < 0.65 || decision.Confidence > 1 {
 		return errors.New("confidence")
 	}
 	ctx = activityCtx(ctx)

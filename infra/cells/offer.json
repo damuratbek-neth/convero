@@ -1,0 +1,6 @@
+{
+  "first_ten_offer": ["us-east"],
+  "built": ["us-east", "eu-central", "me-central"],
+  "sold_residency": false,
+  "note": "eu-central and me-central use the same cell tests and stay out of the first ten invoices."
+}

@@ -10,7 +10,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "decision" }, { status: 400 })
   }
   const confidence = Number(body.confidence)
-  if (!(confidence >= 0.65 && confidence <= 0.93)) {
+  if (!(confidence >= 0.65 && confidence <= 1)) {
     return Response.json({ error: "confidence" }, { status: 400 })
   }
   const platform = env("PLATFORM_URL")

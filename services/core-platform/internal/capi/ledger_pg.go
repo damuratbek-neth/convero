@@ -80,7 +80,39 @@ func (s *PostgresLedger) Commit(ctx context.Context, event Event, disposition st
 		return err
 	}
 	if n == 0 {
-		return errors.New("ledger row exists")
+		return ErrExists
+	}
+	return tx.Commit()
+}
+
+func (s *PostgresLedger) Reserve(ctx context.Context, event Event) error {
+	return s.Commit(ctx, event, "reserved")
+}
+
+func (s *PostgresLedger) Finish(ctx context.Context, event Event, disposition string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, "SELECT set_config('app.workspace_id', $1, true)", event.WorkspaceID); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `
+		UPDATE capi_idempotency_ledger
+		SET disposition = $5
+		WHERE workspace_id = $1 AND channel = $2 AND dataset_id = $3 AND event_id = $4 AND disposition = 'reserved'`,
+		event.WorkspaceID, event.Channel, event.DatasetID, event.EventID, disposition,
+	)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrExists
 	}
 	return tx.Commit()
 }

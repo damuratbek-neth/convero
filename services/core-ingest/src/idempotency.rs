@@ -23,9 +23,17 @@ pub fn key(workspace_id: &str, event_id: &str) -> String {
 #[derive(Debug, Default)]
 pub struct MemoryStore {
     phases: HashMap<String, Phase>,
+    fail_promote: bool,
 }
 
 impl MemoryStore {
+    pub fn failing_promote() -> Self {
+        Self {
+            fail_promote: true,
+            ..Self::default()
+        }
+    }
+
     pub fn begin(&mut self, key: &str) -> Claim {
         match self.phases.get(key) {
             Some(Phase::Accepted) => Claim::Duplicate,
@@ -38,6 +46,9 @@ impl MemoryStore {
     }
 
     pub fn promote(&mut self, key: &str) -> bool {
+        if self.fail_promote {
+            return false;
+        }
         if self.phases.get(key) == Some(&Phase::Pending) {
             self.phases.insert(key.to_string(), Phase::Accepted);
             true

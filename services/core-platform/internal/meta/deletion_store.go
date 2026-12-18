@@ -3,6 +3,7 @@ package meta
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"sync"
 )
 
@@ -26,7 +27,7 @@ func (s *MemoryDeletionStore) Status(_ context.Context, workspaceID, code string
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, row := range s.rows {
-		if row.WorkspaceID == workspaceID && row.ConfirmationCode == code {
+		if row.ConfirmationCode == code && (workspaceID == "" || row.WorkspaceID == workspaceID) {
 			return row.Status, true, nil
 		}
 	}
@@ -71,6 +72,17 @@ func (s *PostgresDeletionStore) Save(ctx context.Context, row DeletionRecord) er
 }
 
 func (s *PostgresDeletionStore) Status(ctx context.Context, workspaceID, code string) (string, bool, error) {
+	if strings.TrimSpace(workspaceID) == "" {
+		var status sql.NullString
+		err := s.db.QueryRowContext(ctx, `SELECT app.deletion_status($1)`, code).Scan(&status)
+		if err != nil {
+			return "", false, err
+		}
+		if !status.Valid || status.String == "" {
+			return "", false, nil
+		}
+		return status.String, true, nil
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", false, err

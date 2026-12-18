@@ -1,3 +1,9 @@
+variable "first_ten_offer" {
+  type        = bool
+  description = "True only for the cell that can take the first ten invoices."
+  default     = false
+}
+
 variable "cell_name" {
   type        = string
   description = "Short cell name: us, eu, or mena."

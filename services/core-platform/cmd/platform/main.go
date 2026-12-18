@@ -19,11 +19,15 @@ import (
 	"convero.example/core-platform/internal/meta"
 	"convero.example/core-platform/internal/prodguard"
 	"convero.example/core-platform/internal/surface"
+	"convero.example/core-platform/internal/tenants"
 	"convero.example/core-platform/internal/workflows"
 )
 
 func main() {
 	if message := prodguard.Block(); message != "" {
+		log.Fatal(message)
+	}
+	if message := prodguard.BlockAdapters(); message != "" {
 		log.Fatal(message)
 	}
 	mux := http.NewServeMux()
@@ -55,6 +59,8 @@ func main() {
 		Queue:      queueItems(db),
 	})
 	startConsumer(db, clickHouse, temporalClient)
+	surface.RegisterOperator(mux, surface.NewPostgresOperator(db), operatorActors(os.Getenv("OPERATOR_ACTORS")))
+	tenants.RegisterMembership(mux, tenants.NewPostgresMembership(db))
 	meta.NewDeletionHandler(
 		[]byte(os.Getenv("META_APP_SECRET")),
 		meta.AppDomain(),
@@ -69,6 +75,17 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Fatal(server.ListenAndServe())
+}
+
+func operatorActors(raw string) map[string]struct{} {
+	actors := map[string]struct{}{}
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			actors[part] = struct{}{}
+		}
+	}
+	return actors
 }
 
 func envOr(name, fallback string) string {
